@@ -339,7 +339,7 @@
   <script type="module">
     import {EXTRA_FEES,isExtraFee,extraFeeItems,requireRentAmount,requireRentalDetails,rentalItemName,RENT_LOCATIONS,defaultRentalDate} from "./assets/extra-fees.js?v=rental-tomorrow-20261129";
     import {receiptShareGroups,receiptSections,formatOrderTime} from "./assets/receipt-share.js?v=weekday-20261129";
-    import {shippedQuantity,plannedQuantity} from "./assets/fulfillment.js?v=20261127";
+    import {shippedQuantity,plannedQuantity} from "./assets/fulfillment.js?v=pick-separate-20261130";
     import {orderLabel,sourceLabel,sourceClass} from "/order-display.js";
     import {catalogOrder,catalogGroups} from "/catalog-order.js";
     document.addEventListener('click',async e=>{if(!e.target.closest('[data-copy-order-url]'))return;try{await navigator.clipboard.writeText('https://evil-deny.github.io/order/');alert('網址已複製，請貼到 Safari／Chrome 開啟。');}catch{prompt('請複製以下網址並貼到 Safari／Chrome：','https://evil-deny.github.io/order/');}});
@@ -784,11 +784,11 @@
       return `<div class="order-card"><div class="order-title"><span>${attrText(order.name)} <span class="short-order" title="${attrText(order.id)}">${attrText(orderLabel(order.id))}</span> <span class="order-source ${sourceClass(order.channel)}">${sourceLabel(order.channel)}</span></span><span class="badge ${order.status}">${statusText(order.status)}</span></div><div class="meta">送單 ${order.createdAt || "-"}${order.shippedAt?` · 出貨 ${order.shippedAt}`:""}${order.returnedAt?` · 退貨 ${order.returnedAt}`:""}</div><div class="receipt-list">${order.items.map(i=>`<div class="line"><span>${itemName(i)} · 單價 ${money(itemPrice(i))} × ${i.qty} / ${itemUnit(i)}${shipped?`<br><small>${i.picked?"實出 "+shippedQty(i)+" / "+itemUnit(i):"未出貨/缺貨"}</small>`:""}</span><strong>${money(shipped?shippedSubtotal(i):itemSubtotal(i))}</strong></div>`).join("")}</div><div><strong>總計：</strong>${money(orderNet(order))}${order.note?` ｜備註：${attrText(order.note)}`:""}</div><div class="actions"><button class="danger" data-delete-order="${order.id}">取消／封存這筆明細</button></div></div>`;
     }
     function shippingQuantities(order){
-      return order.items.map(item=>{const input=document.querySelector(`[data-ship-qty="${order.id}"][data-product="${item.id}"]`),raw=input?input.value:plannedQuantity(item),qty=Number(raw);if(String(raw).trim()===''||!Number.isSafeInteger(qty)||qty<0||qty>item.qty)throw Error(`${item.name}：實際出貨數量請填 0 至 ${item.qty} 的整數。`);return {id:item.id,qty};});
+      return order.items.map(item=>{const check=document.querySelector(`[data-pick="${order.id}"][data-product="${item.id}"]`);if(!(check?check.checked:item.picked))return {id:item.id,qty:0};const input=document.querySelector(`[data-ship-qty="${order.id}"][data-product="${item.id}"]`),raw=input?input.value:plannedQuantity(item),qty=Number(raw);if(String(raw).trim()===''||!Number.isSafeInteger(qty)||qty<0||qty>item.qty)throw Error(`${item.name}：實際出貨數量請填 0 至 ${item.qty} 的整數。`);return {id:item.id,qty};});
     }
     function renderShipping(){
       const orders=state.orders.filter(o=>o.status==="new"||o.status==="picking");
-      document.getElementById("shipPage").innerHTML=`<section class="category"><div class="category-title"><span>出貨劃記</span><span class="category-count">${orders.length} 張</span></div><p class="meta" style="padding:12px 12px 0">新訂單預設全數出貨；數量不足時可修改，填 0 代表不出貨。</p><div style="padding:10px">${orders.map(o=>`<div class="order-card"><div class="order-title"><span>${attrText(o.name)} <span class="short-order" title="${attrText(o.id)}">${attrText(orderLabel(o.id))}</span> <span class="order-source ${sourceClass(o.channel)}">${sourceLabel(o.channel)}</span></span><span class="badge">${statusText(o.status)}</span></div><div class="meta">送單 ${o.createdAt || "-"}</div><div class="pick-list">${o.items.map(i=>`<div class="ship-item"><label class="check"><input type="checkbox" data-pick="${o.id}" data-product="${i.id}" ${plannedQuantity(i)>0?'checked':''}><span>${itemName(i)}<small>訂購 ${i.qty} / ${itemUnit(i)} · 單價 ${money(itemPrice(i))}</small></span></label><label class="ship-quantity">實際出貨<input type="number" min="0" max="${i.qty}" step="1" inputmode="numeric" data-ship-qty="${o.id}" data-product="${i.id}" value="${plannedQuantity(i)}" aria-label="${attrText(i.name)}實際出貨數量"><span>/ ${itemUnit(i)}</span></label></div>`).join('')}</div><div class="actions"><button class="primary" data-ship="${o.id}">完成出貨</button></div></div>`).join('')||`<div class="empty">沒有待出貨訂單。</div>`}</div></section>`;
+      document.getElementById("shipPage").innerHTML=`<section class="category"><div class="category-title"><span>出貨劃記</span><span class="category-count">${orders.length} 張</span></div><p class="meta" style="padding:12px 12px 0">請勾選確認出貨品項；數量預設訂購量，可依實際出貨調整。未勾選或填 0 不出貨。</p><div style="padding:10px">${orders.map(o=>`<div class="order-card"><div class="order-title"><span>${attrText(o.name)} <span class="short-order" title="${attrText(o.id)}">${attrText(orderLabel(o.id))}</span> <span class="order-source ${sourceClass(o.channel)}">${sourceLabel(o.channel)}</span></span><span class="badge">${statusText(o.status)}</span></div><div class="meta">送單 ${o.createdAt || "-"}</div><div class="pick-list">${o.items.map(i=>`<div class="ship-item"><label class="check"><input type="checkbox" data-pick="${o.id}" data-product="${i.id}" ${i.picked?'checked':''}><span>${itemName(i)}<small>訂購 ${i.qty} / ${itemUnit(i)} · 單價 ${money(itemPrice(i))}</small></span></label><label class="ship-quantity">實際出貨<input type="number" min="0" max="${i.qty}" step="1" inputmode="numeric" data-ship-qty="${o.id}" data-product="${i.id}" value="${plannedQuantity(i)}" aria-label="${attrText(i.name)}實際出貨數量"><span>/ ${itemUnit(i)}</span></label></div>`).join('')}</div><div class="actions"><button class="primary" data-ship="${o.id}">完成出貨</button></div></div>`).join('')||`<div class="empty">沒有待出貨訂單。</div>`}</div></section>`;
     }
     function returnedQty(order,item){
       return (order.returns||[]).filter(r=>r.id===item.id && !!r.custom===!!item.custom && r.name===item.name).reduce((s,r)=>s+r.qty,0);
@@ -893,7 +893,7 @@
     });
 
     document.addEventListener("input", e=>{
-      if(e.target.matches('[data-ship-qty]')){e.target.setCustomValidity('');const check=e.target.closest('.ship-item')?.querySelector('[data-pick]');if(check)check.checked=Number(e.target.value)>0;}
+      if(e.target.matches('[data-ship-qty]')){e.target.setCustomValidity('');const check=e.target.closest('.ship-item')?.querySelector('[data-pick]');if(check&&e.target.value!==''&&Number(e.target.value)===0)check.checked=false;}
 
       if(e.target.matches('[data-fee-amount]')){feeAmounts[e.target.dataset.feeAmount]=e.target.value;syncRentalFields();updateTotal();}
       if(e.target.matches('[data-rent-detail]'))feeAmounts[e.target.dataset.rentDetail]=e.target.value;
@@ -975,7 +975,7 @@
     document.addEventListener('click',e=>{
       const b=e.target.closest('#openAdmin,#loginAdmin,[data-ship],[data-complete-return],[data-no-return],[data-delete-order]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();
       if(b.id==='openAdmin'||b.id==='loginAdmin'){location.assign(FuyuanCloud.ADMIN);return;}
-      let shipQuantities;if(b.dataset.ship){try{const order=state.orders.find(o=>o.id===b.dataset.ship);if(!order)throw Error('訂單已更新，請重新整理。');shipQuantities=shippingQuantities(order);}catch(e){FuyuanCloud.notice(e.message);return;}}
+      let shipQuantities;if(b.dataset.ship){try{const order=state.orders.find(o=>o.id===b.dataset.ship);if(!order)throw Error('訂單已更新，請重新整理。');shipQuantities=shippingQuantities(order);if(!shipQuantities.some(i=>i.qty>0))throw Error('請先勾選至少一個出貨品項。');}catch(e){FuyuanCloud.notice(e.message);return;}}
       cloudAction(async()=>{
         const id=b.dataset.ship||b.dataset.completeReturn||b.dataset.noReturn||b.dataset.deleteOrder,o=state.orders.find(o=>o.id===id);if(!o)throw Error('訂單已更新，請重新整理。');
         if(b.dataset.ship){const partial=shipQuantities.filter(q=>q.qty<o.items.find(i=>i.id===q.id).qty);if(partial.length&&!await confirmCloud('確認按以下實際數量出貨？\n'+partial.map(q=>{const i=o.items.find(i=>i.id===q.id);return i.name+'：訂購 '+i.qty+'，實出 '+q.qty+' / '+(i.unit??'件');}).join('\n')+'\n未出貨的數量會釋放預留庫存，且不計入結帳。'))return;await FuyuanCloud.request('/staff/orders/'+encodeURIComponent(id),'PATCH',{action:'ship',revision:o.revision,shipQuantities});FuyuanCloud.notice('已依實際數量完成出貨，未出貨數量不計費。');}
@@ -987,10 +987,11 @@
     document.addEventListener('change',e=>{
       const input=e.target.closest('[data-ship-qty]'),pick=e.target.closest('[data-pick]');if(!input&&!pick)return;e.stopImmediatePropagation();
       const id=input?.dataset.shipQty||pick.dataset.pick,itemId=(input||pick).dataset.product,order=state.orders.find(o=>o.id===id),item=order?.items.find(i=>i.id===itemId);if(!item)return;
-      const qty=input?Number(input.value):(pick.checked?item.qty:0);
+      const field=input||pick.closest('.ship-item').querySelector('[data-ship-qty]'),qty=field?Number(field.value):plannedQuantity(item);
+      const check=pick||input.closest('.ship-item').querySelector('[data-pick]'),picked=!!check?.checked&&qty>0;
       if((input&&input.value.trim()==='')||!Number.isSafeInteger(qty)||qty<0||qty>item.qty){const message='實際出貨數量請填 0 至 '+item.qty+' 的整數。';input?.setCustomValidity(message);input?.reportValidity();FuyuanCloud.notice(message);return;}
-      if(pick){const field=pick.closest('.ship-item').querySelector('[data-ship-qty]');if(field)field.value=qty;}
-      cloudAction(async()=>{const current=state.orders.find(o=>o.id===id);if(!current)throw Error('訂單已更新，請重新整理。');await FuyuanCloud.request('/staff/orders/'+encodeURIComponent(id),'PATCH',{action:'pick',revision:current.revision,itemId,qty});});
+      if(check&&qty===0)check.checked=false;
+      cloudAction(async()=>{const current=state.orders.find(o=>o.id===id);if(!current)throw Error('訂單已更新，請重新整理。');await FuyuanCloud.request('/staff/orders/'+encodeURIComponent(id),'PATCH',{action:'pick',revision:current.revision,itemId,qty,picked});});
     },true);
     setInterval(()=>{if(!document.hidden&&!document.activeElement?.matches('[data-qty],[data-fee-amount],[data-ship-qty]'))refreshCloud().catch(e=>FuyuanCloud.notice(e.message));},15000);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCloud().catch(e=>FuyuanCloud.notice(e.message));});

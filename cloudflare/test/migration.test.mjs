@@ -105,11 +105,11 @@ test('帳號大名依實際登入信箱保存，跨裝置讀取，不能指定�
  const invalid=structuredClone(snapshot);delete invalid.tables.staff_profiles;assert.throws(()=>snapshotToSql(invalid),/staff_profiles/);
 });
 
-test('訂購五件預設全數，實出三件只收三件，釋放庫存且退貨不超過三件',async()=>{
+test('訂購五件預設未勾選，實出三件只收三件，釋放庫存且退貨不超過三件',async()=>{
  const post=async b=>handleBackstage(new Request('https://api.example.test/api/orders',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+staffToken},body:JSON.stringify(b)}),db,config);
  const result=await post({requestId:crypto.randomUUID(),channel:'order',name:'部分出貨測試',phone:'',rentAmount:0,items:[{id:'p1',qty:5,price:40,unit:'件'}]});assert.equal(result.status,201);const placed=await result.json(),path='staff/orders/'+placed.id;
  let current=JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(placed.id).body);
- assert.equal(current.items[0].picked,true);assert.equal(current.items[0].pickQty,5);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,15);
+ assert.equal(current.items[0].picked,false);assert.equal(current.items[0].pickQty,5);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,15);
  assert.equal((await request(path,{action:'pick',revision:1,itemId:'p1',qty:6},staffToken)).status,400);
  const picked=await request(path,{action:'pick',revision:1,itemId:'p1',qty:3},staffToken);assert.equal(picked.status,200);assert.equal(picked.body.items[0].pickQty,3);
  // Fresh GET, rather than browser state, retains the saved shipping quantity.
@@ -167,4 +167,17 @@ test('員工明細依結帳單連動收款狀態，僅回傳本人訂單且出�
  assert.equal(orders.find(o=>o.id==='payment-pending').paymentStatus,'unpaid');assert.equal(orders.find(o=>o.id==='payment-pending').paidAt,null);
  // Archiving a bill hides the record but does not undo an actual payment.
  const paid=await response.json();sql.prepare('UPDATE billing_invoices SET body=? WHERE id=?').run(JSON.stringify({...paid,deletedAt:'2026-11-30'}),invoice.id);assert.equal((await(await get()).json()).find(o=>o.id==='payment-one').paymentStatus,'paid');
+});
+
+
+test('揀貨勾選與數量獨立保存；未勾選不出貨不計費，解除勾選保留數量',async()=>{
+ const post=async b=>handleBackstage(new Request('https://api.example.test/api/orders',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+staffToken},body:JSON.stringify(b)}),db,config);
+ const result=await post({requestId:crypto.randomUUID(),channel:'order',name:'勾選測試',phone:'',rentAmount:0,items:[{id:'p1',qty:5,price:40,unit:'件'},{id:'custom-unselected',custom:true,name:'未勾商品',qty:2,price:50,unit:'包'}]});assert.equal(result.status,201);const placed=await result.json(),path='staff/orders/'+placed.id;
+ const untouched=await request(path,{action:'ship',revision:1},staffToken);assert.equal(untouched.status,400);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,15);
+ let r=await request(path,{action:'pick',revision:1,itemId:'p1',qty:3,picked:false},staffToken);assert.equal(r.status,200);assert.equal(r.body.status,'new');assert.equal(r.body.items[0].pickQty,3);assert.equal(r.body.items[0].picked,false);
+ r=await request(path,{action:'pick',revision:2,itemId:'p1',qty:3,picked:true},staffToken);assert.equal(r.body.items[0].picked,true);assert.equal(r.body.status,'picking');
+ r=await request(path,{action:'pick',revision:3,itemId:'p1',qty:3,picked:false},staffToken);assert.equal(r.body.items[0].pickQty,3);assert.equal(r.body.items[0].picked,false);
+ r=await request(path,{action:'pick',revision:4,itemId:'p1',picked:true},staffToken);assert.equal(r.body.items[0].pickQty,3);assert.equal(r.body.items[0].picked,true);
+ r=await request(path,{action:'ship',revision:5},staffToken);assert.equal(r.status,200);assert.equal(r.body.items[0].shippedQty,3);assert.equal(r.body.items[1].shippedQty,0);assert.equal(r.body.total,120);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,17);
+ const {buildBill,billingDay}=await import('../../assets/billing-model.js');const bill=buildBill({person:{name:'勾選測試',phone:''},date:billingDay(r.body.createdAt),rent:0,utilities:0,manualItems:[],marketPrices:{}},[r.body],[],[],[]);assert.equal(bill.payableCents,12000);assert.equal(bill.lines.length,1);
 });
