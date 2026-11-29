@@ -1,6 +1,6 @@
 export const EXTRA_FEES=[{id:'fee-rent',key:'rent',name:'租金位子'}];
 const SUPPORTED_FEES=[...EXTRA_FEES,{id:'fee-electricity',key:'electricity',name:'電費'}];
-export const RENT_LOCATIONS=['景美','竹北','木柵','內壢','湖口','龍潭','泰山','鳳凰','樹林','南京','竹南','鶯歌','溪州','七三'];
+export const RENT_LOCATIONS=['景美','竹北','木柵','內壢','湖口','龍潭','泰山','鳳凰','樹林','南京','竹南','鶯歌','溪州'];
 export const isExtraFee=item=>SUPPORTED_FEES.some(f=>f.id===item.id);
 const invalid=()=>{throw Object.assign(Error('額外費用請輸入 0 至 100000000 元的整數金額，每項固定一筆'),{status:400});};
 export function extraFeeItems(amounts){
