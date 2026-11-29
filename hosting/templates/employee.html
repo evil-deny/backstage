@@ -267,6 +267,7 @@
 /* Group desktop account actions; keep the existing mobile header unchanged. */
 @media(min-width:901px){.topbar{justify-content:flex-end}.topbar>.brand{margin-right:auto}}
 
+.rental-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;grid-column:1/-1}.rental-details[hidden]{display:none!important}.rental-details select{width:100%;min-width:0;min-height:54px;font-size:22px}@media(max-width:600px){.rental-details{grid-template-columns:1fr}}
 .extra-fee-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:22px}.extra-fee-fields label{display:grid;gap:10px;font-size:20px;font-weight:700}.extra-fee-fields input{width:100%;min-width:0;min-height:54px;font-size:22px}@media(max-width:600px){.extra-fee-fields{grid-template-columns:1fr;padding:16px}}
 
 /* Phone supply tabs show names only, with four equal touch targets. */
@@ -335,7 +336,7 @@
 
   <script src="/cloud-sync.js" data-staff-session="true"></script>
   <script type="module">
-    import {EXTRA_FEES,isExtraFee,extraFeeItems,requireRentAmount} from "./assets/extra-fees.js?v=rent-required-20261127";
+    import {EXTRA_FEES,isExtraFee,extraFeeItems,requireRentAmount,requireRentalDetails,rentalItemName,RENT_LOCATIONS} from "./assets/extra-fees.js?v=rental-details-20261129";
     import {receiptShareGroups,receiptSections,formatOrderTime} from "./assets/receipt-share.js?v=weekday-20261129";
     import {shippedQuantity,plannedQuantity} from "./assets/fulfillment.js?v=20261127";
     import {orderLabel,sourceLabel,sourceClass} from "/order-display.js";
@@ -374,7 +375,7 @@
     const state = loadState();
     let standardCart = {};
     let customCart = [];
-    let feeAmounts={rent:"",electricity:""};
+    let feeAmounts={rent:"",rentName:"",rentDate:""};
     let pendingOrder = null;
     let inventoryKeyword = "";
 
@@ -399,7 +400,7 @@
       const deleted=state.deletedProductIds||[];
       return [...PRODUCTS,...(state.customProducts||[])].filter(p=>p.orderVisible!==false && !deleted.includes(p.id)).map(p=>product(p.id));
     }
-    function itemName(item){ return attrText((item.code?item.code+" ":"")+(item.name || product(item.id).name)); }
+    function itemName(item){ return attrText((item.code?item.code+" ":"")+(rentalItemName(item) || product(item.id).name)); }
     function itemPrice(item){ return Number.isFinite(item.price) ? item.price : product(item.id).price; }
     function itemUnit(item){ return attrText(item.unit??"件"); }
     function itemSubtotal(item){ return itemPrice(item) * item.qty; }
@@ -528,11 +529,16 @@
       if(!title || !specs.length) return `<h3>${attrText(name)}</h3>`;
       return `<h3>${attrText(title)}</h3><span class="item-spec">${specs.map(attrText).join(/[=＝]/.test(name)?" = ":" · ")}</span>`;
     }
+    function syncRentalFields(){
+      const shown=Number(feeAmounts.rent)>0,details=document.getElementById('rentalDetails');if(!details)return;details.hidden=!shown;
+      if(shown&&!feeAmounts.rentDate)feeAmounts.rentDate=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+      details.querySelectorAll('[data-rent-detail]').forEach(input=>{input.required=shown;input.value=feeAmounts[input.dataset.rentDetail]||'';});
+    }
     function renderProducts(){
       renderSupplyTabs();
       document.querySelector('.staff-search-tools').hidden=activeSupply==='fees';
-      if(activeSupply==='fees'){
-        document.getElementById('productList').innerHTML=`<section class="staff-list"><div class="staff-list-heading"><h2>額外費用</h2><span>金額以元為單位</span></div><div class="extra-fee-fields">${EXTRA_FEES.map(f=>`<label>${f.name}${f.key==='rent'?'（必填）':''}<input ${f.key==='rent'?'required aria-required="true"':''} type="number" min="0" max="100000000" step="1" inputmode="numeric" data-fee-amount="${f.key}" value="${attrText(feeAmounts[f.key])}" placeholder="${f.key==='rent'?'必填，沒有費用請填 0':'輸入金額'}" aria-label="${f.name}金額（元）"></label>`).join('')}</div></section>`;
+      if(activeSupply==='fees'){if(Number(feeAmounts.rent)>0&&!feeAmounts.rentDate)feeAmounts.rentDate=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+        document.getElementById('productList').innerHTML=`<section class="staff-list"><div class="staff-list-heading"><h2>額外費用</h2><span>金額以元為單位</span></div><div class="extra-fee-fields"><label>租金金額（必填）<input required aria-required="true" type="number" min="0" max="100000000" step="1" inputmode="numeric" data-fee-amount="rent" value="${attrText(feeAmounts.rent)}" placeholder="沒有費用請填 0" aria-label="租金金額（元）"></label><div id="rentalDetails" class="rental-details" ${Number(feeAmounts.rent)>0?'':'hidden'}><label>租金位子名稱<select data-rent-detail="rentName" aria-label="租金位子名稱" ${Number(feeAmounts.rent)>0?'required':''}><option value="">請選擇位子名稱</option>${RENT_LOCATIONS.map(name=>`<option value="${attrText(name)}" ${feeAmounts.rentName===name?'selected':''}>${attrText(name)}</option>`).join('')}</select></label><label>租用日期<input type="date" data-rent-detail="rentDate" value="${attrText(feeAmounts.rentDate)}" ${Number(feeAmounts.rent)>0?'required':''} aria-label="租用日期"></label></div></div></section>`;
         updateTotal();return;
       }
       const list=visibleProducts(),source=document.querySelector('.supply-tab.active span')?.textContent||'商品';
@@ -562,7 +568,7 @@
 
     function renderReceipt(){
       const createdAtISO=new Date().toISOString();
-      pendingOrder = { name:document.getElementById("customerName").value.trim(), note:document.getElementById("customerNote").value.trim(), items:cartItems(), rentAmount:requireRentAmount(feeAmounts.rent), createdAt:formatOrderTime(createdAtISO), createdAtISO };
+      pendingOrder = { name:document.getElementById("customerName").value.trim(), note:document.getElementById("customerNote").value.trim(), items:cartItems(), rentAmount:requireRentAmount(feeAmounts.rent), rental:requireRentalDetails(feeAmounts.rent,{name:feeAmounts.rentName,date:feeAmounts.rentDate}), createdAt:formatOrderTime(createdAtISO), createdAtISO };
       drawReceipt();
     }
     function drawReceipt(){
@@ -736,9 +742,9 @@
     function syncPendingToPage(){
       standardCart={};
       activeProducts().forEach(p=>{ const input=document.getElementById("qty-"+p.id); if(input) input.value=0; });
-      customCart=[];feeAmounts={rent:pendingOrder.rentAmount===0?"0":"",electricity:""};
+      customCart=[];feeAmounts={rent:pendingOrder.rentAmount===0?"0":"",rentName:pendingOrder.rental?.name||"",rentDate:pendingOrder.rental?.date||""};
       pendingOrder.items.forEach(item=>{
-        if(isExtraFee(item)){const f=EXTRA_FEES.find(f=>f.id===item.id);feeAmounts[f.key]=String(item.price);}
+        if(isExtraFee(item)){const f=EXTRA_FEES.find(f=>f.id===item.id);if(f)feeAmounts[f.key]=String(item.price);}
         else if(item.custom) customCart.push({...item});
         else { standardCart[item.id]=item.qty; const input=document.getElementById("qty-"+item.id); if(input) input.value=item.qty; }
       });
@@ -751,8 +757,8 @@
       document.getElementById("customerNote").value="";
       standardCart={};
       document.querySelectorAll("[data-qty]").forEach(i=>i.value=0);
-      customCart=[];feeAmounts={rent:"",electricity:""};
-      document.querySelectorAll('[data-fee-amount]').forEach(input=>input.value='');
+      customCart=[];feeAmounts={rent:"",rentName:"",rentDate:""};
+      document.querySelectorAll('[data-fee-amount],[data-rent-detail]').forEach(input=>input.value='');const details=document.getElementById('rentalDetails');if(details)details.hidden=true;
       renderCustomList();
       updateTotal();
     }
@@ -888,7 +894,8 @@
     document.addEventListener("input", e=>{
       if(e.target.matches('[data-ship-qty]')){e.target.setCustomValidity('');const check=e.target.closest('.ship-item')?.querySelector('[data-pick]');if(check)check.checked=Number(e.target.value)>0;}
 
-      if(e.target.matches('[data-fee-amount]')){feeAmounts[e.target.dataset.feeAmount]=e.target.value;updateTotal();}
+      if(e.target.matches('[data-fee-amount]')){feeAmounts[e.target.dataset.feeAmount]=e.target.value;syncRentalFields();updateTotal();}
+      if(e.target.matches('[data-rent-detail]'))feeAmounts[e.target.dataset.rentDetail]=e.target.value;
       if(e.target.matches("[data-qty]")) setQty(e.target.dataset.qty,e.target.value);
       if(e.target.id==="search") renderProducts();
       if(e.target.id==="inventorySearch"){ inventoryKeyword=e.target.value; applyInventorySearch(); }
@@ -916,7 +923,7 @@
     });
     document.getElementById("openAdmin").addEventListener("click",()=>openModal("adminLogin"));
     document.getElementById("loginAdmin").addEventListener("click",()=>location.assign(FuyuanCloud.ADMIN));
-    document.getElementById("checkout").addEventListener("click",()=>{ if(!document.getElementById("customerName").value.trim()){ alert("請先輸入大名。"); return; } try{requireRentAmount(feeAmounts.rent);}catch(e){alert(e.message);activeSupply='fees';document.getElementById('search').value='';initFilters();renderProducts();document.querySelector('[data-fee-amount="rent"]')?.focus();return;} try{if(!cartItems().length){ alert("請至少選擇一個品項或輸入額外費用。"); return; }}catch(e){alert(e.message);return;} renderReceipt(); openModal("receiptModal"); });
+    document.getElementById("checkout").addEventListener("click",()=>{ if(!document.getElementById("customerName").value.trim()){ alert("請先輸入大名。"); return; } try{requireRentalDetails(feeAmounts.rent,{name:feeAmounts.rentName,date:feeAmounts.rentDate});}catch(e){alert(e.message);activeSupply='fees';document.getElementById('search').value='';initFilters();renderProducts();(e.field?document.querySelector('[data-rent-detail="'+e.field+'"]'):document.querySelector('[data-fee-amount="rent"]'))?.focus();return;} try{if(!cartItems().length){ alert("請至少選擇一個品項或輸入額外費用。"); return; }}catch(e){alert(e.message);return;} renderReceipt(); openModal("receiptModal"); });
     document.getElementById("printReceipt").addEventListener("click",()=>{ window.print(); });
     document.getElementById("shareReceiptImage").addEventListener("click",shareReceiptImage);
 
@@ -953,7 +960,7 @@
       if(pendingOrder.cloudSubmitted)return pendingOrder.cloudSubmitted;
       if(pendingOrder.submissionPromise)return pendingOrder.submissionPromise;
       const draft=pendingOrder;draft.cloudRequestId??=cloudRequestId||FuyuanCloud.random();cloudRequestId=draft.cloudRequestId;
-      draft.submissionPromise=FuyuanCloud.place({requestId:draft.cloudRequestId,channel:'order',name:draft.name,phone:'',note:draft.note,rentAmount:requireRentAmount(draft.rentAmount),items:draft.items.map(i=>({id:i.id,name:i.custom?i.name:product(i.id).name,custom:!!i.custom,qty:i.qty,price:itemPrice(i),unit:i.unit??'件'}))}).then(o=>{draft.cloudSubmitted=o;savedPartnerName=draft.name;cloudRequestId=null;clearCart();drawReceipt();FuyuanCloud.notice('訂單 '+orderLabel(o.id)+' 已送出。分享取消也不會撤回訂單。');return o;}).finally(()=>{delete draft.submissionPromise;});return draft.submissionPromise;
+      draft.submissionPromise=FuyuanCloud.place({requestId:draft.cloudRequestId,channel:'order',name:draft.name,phone:'',note:draft.note,rentAmount:requireRentAmount(draft.rentAmount),rental:requireRentalDetails(draft.rentAmount,draft.rental),items:draft.items.map(i=>({id:i.id,name:i.custom?i.name:product(i.id).name,custom:!!i.custom,qty:i.qty,price:itemPrice(i),unit:i.unit??'件'}))}).then(o=>{draft.cloudSubmitted=o;savedPartnerName=draft.name;cloudRequestId=null;clearCart();drawReceipt();FuyuanCloud.notice('訂單 '+orderLabel(o.id)+' 已送出。分享取消也不會撤回訂單。');return o;}).finally(()=>{delete draft.submissionPromise;});return draft.submissionPromise;
     }
     let cloudActionQueue=Promise.resolve(),cloudActionCount=0;
     function cloudAction(action){

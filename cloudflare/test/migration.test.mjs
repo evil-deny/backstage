@@ -63,11 +63,14 @@ test('永久刪除清除關聯帳款及舊備份，保留其他訂單並防止�
 
 test('員工可送出額外費用單，金額只計一次、重送不重複且可帶入結帳',async()=>{
  const feeItems=[{id:'fee-rent',name:'租金位子',price:5500,qty:1,unit:'筆',custom:true},{id:'fee-electricity',name:'電費',price:250,qty:1,unit:'筆',custom:true}];
- const body={requestId:'request-extra-fees',channel:'order',rentAmount:5500,name:'費用測試',phone:'',items:feeItems};
+ const body={requestId:'request-extra-fees',channel:'order',rentAmount:5500,rental:{name:'景美',date:'2026-11-29'},name:'費用測試',phone:'',items:feeItems};
  const post=async b=>handleBackstage(new Request('https://api.example.test/api/orders',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+staffToken},body:JSON.stringify(b)}),db,config);
  const r=await post(body);assert.equal(r.status,201);const placed=await r.json();assert.equal(placed.total,5750);
  assert.equal((await(await post(body)).json()).id,placed.id);
+ assert.equal((await post({...body,rental:{name:'竹北',date:'2026-11-29'}})).status,409);
+ for(const rental of [undefined,{}, {name:'',date:'2026-11-29'},{name:'景美',date:'2026-02-30'}])assert.equal((await post({...body,requestId:crypto.randomUUID(),rental})).status,400);
  const stored=JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(placed.id).body);
+ assert.deepEqual(stored.rental,body.rental);assert.match(stored.items[0].name,/景美.*2026-11-29/);assert.deepEqual(stored.items[0].rental,body.rental);
  assert(stored.items.every(i=>i.category==='額外費用'&&i.unit==='筆'&&i.qty===1&&!i.market));
  assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,20);
  const picked=await request('staff/orders/'+placed.id,{action:'ship',revision:1,pickedIds:feeItems.map(i=>i.id)},staffToken);assert.equal(picked.status,200);
