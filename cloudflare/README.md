@@ -89,3 +89,6 @@ npx wrangler d1 export DB --remote --output /private/fuyuan.sql
 新訂單每個品項預設 `pickQty=qty`、`picked=true`。既有訂單的勾選資料不批次覆寫。`pick` 操作可保存 0 至訂購數量的整數 `qty`；舊版 boolean `picked` 仍支援。完成出貨可傳 `shipQuantities:[{id,qty}]`，必須包含每個品項且不得重複。舊版 `pickedIds` 相容原本全有／全無操作，已保存的部分數量會保留。
 
 `items.qty` 保留原始訂購數量；`items.shippedQty` 記錄實出數量。完成出貨一次結案，不足數量釋放預留庫存，不作為待補出貨。庫存釋放與訂單 revision 更新在同一 transaction，重試不得重複回補。結帳、銷售及退貨上限使用 `shippedQty`，叫貨彙總保留原叫貨量並另列實出量。舊已出貨訂單未記錄 `shippedQty` 時依原有 `picked` 旗標與原數量讀取，既有結帳快照不重算。
+
+
+`0011_bonus_settings.sql` 新增 `bonus_settings` 及 `bonus_attendance`，預設每月商品叫貨額的四級累加獎金。`/api/admin/bonus-settings` 支援管理員讀取／設定；`/api/admin/bonus-attendance` 使用版本檢查保存逐日出攤／休息，拒絕未來日期。週一至週日每週休息最多兩天且當月出攤至少 22 天，資料完整才計全勤 2,000 元。兩表納入第 3 版備份，舊版還原會建立空表。部署前先套用本 migration。

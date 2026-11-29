@@ -1,3 +1,4 @@
+import {bonusSettings,saveAttendance} from './bonus';
 import {shippedQuantity,plannedQuantity} from '../public/fulfillment.js';
 import {validateExtraFee,requireRentAmount} from '../public/extra-fees.js';
 import catalog from '../data/catalog.json';
@@ -76,6 +77,8 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   const repo=createRepository(db);if(!seeded)seeded=repo.seed().then(()=>repo.initialize()).catch(e=>{seeded=null;throw e;});await seeded;
   let b:any={};if(['POST','PATCH'].includes(method)){if(Number(request.headers.get('content-length')||0)>1024*1024)fail(413,'資料超過 1 MB');const raw=await request.text();if(new TextEncoder().encode(raw).length>1024*1024)fail(413,'資料超過 1 MB');try{b=JSON.parse(raw);}catch{fail(400,'JSON 格式錯誤');}if(!b||typeof b!=='object'||Array.isArray(b))fail(400,'資料格式錯誤');}
   if(path==='/api/staff/profile'&&method==='PATCH'){const email=await staffEmail(request,db),name=text(b.name,60);await db.prepare('INSERT INTO staff_profiles(email,name,updated_at) VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at').bind(email,name,new Date().toISOString()).run();return reply(200,{name});}
+  if(path==='/api/admin/bonus-attendance'&&method==='PATCH')return reply(200,await saveAttendance(db,b));
+  if(path==='/api/admin/bonus-settings')return reply(200,await bonusSettings(db,method,b));
   if(path==='/api/admin/staff'&&method==='GET')return reply(200,{members,admins:(config.ADMIN_EMAILS||'').split(',').map(e=>e.trim()).filter(Boolean)});
   if((path==='/api/admin/staff'||path==='/api/admin/staff/delete')&&method==='POST'){
    const email=typeof b.email==='string'?b.email.trim().toLowerCase():'';if(email.length>254||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/).test(email))fail(400,'請輸入有效 Google 信箱');
@@ -151,7 +154,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
     if(o.items.filter(i=>shippedQuantity(i)>0).every(i=>o.returns.filter(r=>r.id===i.id).reduce((sum,r)=>sum+r.qty,0)>=shippedQuantity(i)))o.returnClosedAt=new Date().toISOString();
    }else fail(400,'此訂單狀態不允許這項操作');return reply(200,await repo.transition(o,b.revision,restock));
   }
-  if(path==='/api/admin/backup'&&method==='GET')return reply(200,{schema:1,exportedAt:new Date().toISOString(),products:await repo.products(true),orders:await repo.orders(),billing:await billingData(db)},{'Content-Disposition':'attachment; filename="backstage-backup.json"'});
+  if(path==='/api/admin/backup'&&method==='GET')return reply(200,{schema:1,exportedAt:new Date().toISOString(),products:await repo.products(true),orders:await repo.orders(),billing:await billingData(db),bonus:await bonusSettings(db,'GET',{})},{'Content-Disposition':'attachment; filename="backstage-backup.json"'});
   fail(404,'找不到 API');
  }catch(e:any){if(!e.status)console.error(e);return reply(e.status||500,{error:e.status?e.message:'伺服器發生錯誤，請稍後再試'});}
 }

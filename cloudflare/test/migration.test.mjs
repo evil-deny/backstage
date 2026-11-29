@@ -95,7 +95,7 @@ test('帳號大名依實際登入信箱保存，跨裝置讀取，不能指定�
  assert.equal((await(await get(token)).json()).name,'管理員大名');assert.equal((await(await get()).json()).name,'保存的大名');
  assert.equal((await request('staff/profile',{name:''},staffToken)).status,400);assert.equal((await request('staff/profile',{name:'名'.repeat(61)},staffToken)).status,400);
  const history=sql.prepare("SELECT body FROM order_records WHERE json_extract(body,'$.name')='費用測試' LIMIT 1").get();assert(history);
- const snapshot=await snapshotDatabase(db);assert.equal(snapshot.version,2);assert(snapshot.tables.staff_profiles.rows.some(r=>r.name==='保存的大名'));
+ const snapshot=await snapshotDatabase(db);assert.equal(snapshot.version,3);assert(snapshot.tables.staff_profiles.rows.some(r=>r.name==='保存的大名'));
  const restored=new DatabaseSync(':memory:');restored.exec(snapshotToSql(snapshot));assert.equal(restored.prepare('SELECT name FROM staff_profiles WHERE email=?').get('staff@example.test').name,'保存的大名');
  const legacy=structuredClone(snapshot);legacy.version=1;delete legacy.tables.staff_profiles;legacy.schemaSql=legacy.schemaSql.replace(/CREATE TABLE[^;]*staff_profiles[^;]*;/g,'');
  const oldRestored=new DatabaseSync(':memory:');oldRestored.exec(snapshotToSql(legacy));assert.equal(oldRestored.prepare('SELECT COUNT(*) AS n FROM staff_profiles').get().n,0);
@@ -120,4 +120,32 @@ test('訂購五件預設全數，實出三件只收三件，釋放庫存且退�
  assert.equal((await request(path,{action:'return',revision:3,items:[{id:'p1',qty:4}]},staffToken)).status,400);
  const returned=await request(path,{action:'return',revision:3,items:[{id:'p1',qty:1}]},staffToken);assert.equal(returned.status,200);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,18);assert.equal(analyze([returned.body]).revenue,80);assert.equal(returnCredits([returned.body],[{...bill,id:'test-bill'}],bill.person)[0].amountCents,4000);
  const rest=await request(path,{action:'return',revision:4,items:[{id:'p1',qty:2}]},staffToken);assert.equal(rest.status,200);assert(rest.body.returnClosedAt);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,20);
+});
+
+
+test('獎金規則限定管理員、驗證金額、防止覆蓋並備份還原',async()=>{
+ const get=async(auth=token)=>handleBackstage(new Request('https://api.example.test/api/admin/bonus-settings',{headers:{Authorization:'Bearer '+auth}}),db,config);
+ assert.equal((await get(staffToken)).status,401);
+ const initial=await(await get()).json();assert.equal(initial.revision,0);assert.equal(initial.settings.tiers.length,4);
+ const settings={period:'month',mode:'highest',includeFees:false,tiers:[{threshold:10000,reward:500},{threshold:20000,reward:1200}]};
+ assert.equal((await request('admin/bonus-settings',{revision:0,settings},staffToken)).status,401);
+ assert.equal((await request('admin/bonus-settings',{revision:0,settings:{...settings,tiers:[{threshold:-1,reward:500}]}})).status,400);
+ const saved=await request('admin/bonus-settings',{revision:0,settings});assert.equal(saved.status,200);assert.equal(saved.body.revision,1);assert.equal(saved.body.settings.tiers[0].thresholdCents,1000000);
+ assert.equal((await request('admin/bonus-settings',{revision:0,settings:{...settings,tiers:[]}})).status,409);
+ const read=await(await get()).json();assert.deepEqual(read.settings,saved.body.settings);assert.equal(read.revision,1);
+ const snapshot=await snapshotDatabase(db),restored=new DatabaseSync(':memory:');restored.exec(snapshotToSql(snapshot));assert.equal(JSON.parse(restored.prepare("SELECT body FROM bonus_settings WHERE id='main'").get().body).tiers[1].rewardCents,120000);
+ for(const version of [1,2]){const old=structuredClone(snapshot);old.version=version;delete old.tables.bonus_settings;delete old.tables.bonus_attendance;old.schemaSql=old.schemaSql.replace(/CREATE TABLE[^;]*bonus_(?:settings|attendance)[^;]*;/g,'');if(version===1){delete old.tables.staff_profiles;old.schemaSql=old.schemaSql.replace(/CREATE TABLE[^;]*staff_profiles[^;]*;/g,'');}const legacy=new DatabaseSync(':memory:');legacy.exec(snapshotToSql(old));assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM bonus_settings').get().n,0);}
+ const broken=structuredClone(snapshot);delete broken.tables.bonus_settings;assert.throws(()=>snapshotToSql(broken),/bonus_settings/);
+});
+
+
+test('逐日出攤只限管理員、拒絕錯誤與未來日期，跨月份保存且防止覆蓋',async()=>{
+ const person={name:'出攤測試',phone:'0912-345-678'},body={person,revision:0,days:{'2020-11-01':'work','2020-11-02':'rest'}};
+ assert.equal((await request('admin/bonus-attendance',body,staffToken)).status,401);
+ assert.equal((await request('admin/bonus-attendance',{...body,days:{'2020-02-31':'work'}})).status,400);
+ assert.equal((await request('admin/bonus-attendance',{...body,days:{'2099-01-01':'work'}})).status,400);
+ const saved=await request('admin/bonus-attendance',body);assert.equal(saved.status,200);assert.equal(saved.body.revision,1);assert.equal(saved.body.person.phone,'0912345678');
+ assert.equal((await request('admin/bonus-attendance',body)).status,409);
+ const updated=await request('admin/bonus-attendance',{...body,revision:1,days:{'2020-11-01':null,'2020-12-01':'work'}});assert.equal(updated.status,200);assert.equal(updated.body.days['2020-11-01'],undefined);assert.equal(updated.body.days['2020-11-02'],'rest');assert.equal(updated.body.days['2020-12-01'],'work');
+ const snapshot=await snapshotDatabase(db),restored=new DatabaseSync(':memory:');restored.exec(snapshotToSql(snapshot));assert.equal(JSON.parse(restored.prepare('SELECT body FROM bonus_attendance WHERE id=?').get(saved.body.key).body).days['2020-12-01'],'work');
 });

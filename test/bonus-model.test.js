@@ -1,0 +1,46 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {defaultBonusSettings,normalizeBonusSettings,awardProgress,bonusSummary,attendanceCalendar,attendanceProgress} from '../assets/bonus-model.js';
+const settings=normalizeBonusSettings({period:'month',mode:'highest',includeFees:false,tiers:[{threshold:100,reward:10},{threshold:200,reward:30}]});
+const item=(id,qty,price,category='公司庫存')=>({id,qty,price,category});
+const order=(id,date,items,extra={})=>({id,createdAt:date,items,channel:'order',name:'甲',phone:'0912-345-678',status:'new',...extra});
+test('金額達標邊界與最高或累加級距，未設定不發獎金',()=>{
+ assert.equal(awardProgress(9999,settings).awardCents,0);assert.equal(awardProgress(10000,settings).awardCents,1000);assert.equal(awardProgress(20000,settings).awardCents,3000);assert.equal(awardProgress(20000,{...settings,mode:'cumulative'}).awardCents,4000);assert.equal(awardProgress(1e6,{...settings,tiers:[]}).configured,false);assert.equal(awardProgress(50000000,defaultBonusSettings()).awardCents,1300000);
+ assert.throws(()=>normalizeBonusSettings({...settings,tiers:[{threshold:1,reward:0},{threshold:1,reward:3}]}));
+ for(const threshold of [-1,0,1.001,Infinity,NaN])assert.throws(()=>normalizeBonusSettings({...settings,tiers:[{threshold,reward:1}]}));
+ assert.equal(normalizeBonusSettings({...settings,tiers:[{threshold:0.29,reward:0.01}]}).tiers[0].thresholdCents,29);
+});
+test('每天每人跨分類累加、排除取消刪除顧客與額外費用',()=>{
+ const orders=[order('a','2026-11-01T01:00:00Z',[item('a',2,30),item('b',1,40,'兩天一次'),item('fee-rent',1,2000,'額外費用')]),order('b','2026-11-02T01:00:00Z',[item('c',1,120,'每日叫貨')],{status:'shipped',phone:'0912 345 678'}),order('c','2026-11-02T01:00:00Z',[item('a',1,500)],{name:'乙'}),...['cancelled','deleted','customer'].map((x,i)=>order(x,'2026-11-02T01:00:00Z',[item('a',1,999)],{status:x==='cancelled'?x:'new',deletedAt:x==='deleted'?'2026-11-02':null,channel:x==='customer'?x:'order'}))];
+ const result=bonusSummary(orders,[],settings);assert.equal(result.rows.length,2);const p=result.rows.find(p=>p.name==='甲');assert.equal(p.amountCents,22000);assert.deepEqual(p.days.map(d=>d.cumulativeCents),[10000,22000]);assert.equal(p.awardCents,3000);assert.equal(result.amountCents,72000);
+ assert.equal(bonusSummary(orders,[],{...settings,includeFees:true}).amountCents,272000);
+ assert.equal(bonusSummary(orders.filter(o=>o.id!=='b'),[],settings).rows.find(p=>p.name==='甲').awardCents,1000);
+});
+test('依台灣下單日篩選，時價採結帳實價，原始叫貨量不受出貨退貨改動',()=>{
+ const orders=[order('a','2026-10-31T16:01:00Z',[{...item('market',5,0),market:true,shippedQty:3}]),order('b','2026-11-01T15:59:00Z',[item('unknown',1,0)]),order('c','2026-11-01T16:00:00Z',[item('fixed',1,999)])];
+ const bills=[{lines:[{orderId:'a',id:'market',unitPriceCents:2500}]}];const r=bonusSummary(orders,bills,settings,{from:'2026-11-01',to:'2026-11-01'});assert.equal(r.rows[0].orderCount,2);assert.equal(r.amountCents,12500);assert.equal(r.unpricedCount,1);assert.equal(r.rows[0].days[0].date,'2026-11-01');assert.equal(r.rows[0].awardCents,1000);
+});
+
+
+test('頁面讀取月份、顯示達標明細與 CSV，錯誤日期停用匯出',async()=>{
+ const ids=new Map(),exports=[],requests=[];
+ const element=()=>({value:'',checked:false,innerHTML:'',textContent:'',children:[],disabled:false,addEventListener(type,fn){this['on'+type]=fn;},append(child){this.children.push(child);}});
+ globalThis.document={getElementById(id){if(!ids.has(id))ids.set(id,element());return ids.get(id);},createElement:element,addEventListener(){}};
+ try{const {initBonus}=await import('../assets/bonus-ui.js');const ui=initBonus({api:async(path,method,body)=>{requests.push({path,method,body});return {key:JSON.stringify([body.person.name,body.person.phone.replace(/[\s-]/g,'')]),person:body.person,days:body.days,revision:1};},run:fn=>fn(),toast:()=>{},csv:(...args)=>exports.push(args)});ids.get('bonusMonth').value='2026-11';
+ ui.update([order('a','2026-11-01T01:00:00Z',[item('a',1,250)])],[],{settings,revision:1});assert.match(ids.get('bonusPeople').innerHTML,/甲/);assert.match(ids.get('bonusPeople').innerHTML,/NT\$ 30/);assert.match(ids.get('bonusDays').innerHTML,/2026-11-01/);assert.equal(ids.get('bonusMonthField').hidden,false);ids.get('exportBonus').onclick();assert(exports[0][1].some(r=>r.includes(250)));
+ ids.get('bonusCalendar').onclick({target:{closest:()=>({dataset:{attendanceDate:'2026-11-01'}})}});assert.equal(ids.get('bonusMonth').disabled,true);assert.match(ids.get('bonusAttendanceStatus').textContent,/尚未儲存/);await ids.get('saveBonusAttendance').onclick();assert.equal(requests[0].path,'admin/bonus-attendance');assert.equal(requests[0].body.days['2026-11-01'],'work');assert.equal(ids.get('bonusMonth').disabled,false);ids.get('bonusMonth').value='';ids.get('bonusMonth').onchange();assert.equal(ids.get('exportBonus').disabled,true);assert.match(ids.get('bonusError').textContent,/月份/);
+ }finally{delete globalThis.document;}
+});
+
+
+test('全勤需至少22天、每週最多休兩天，跨月及漏登記不得誤發',()=>{
+ const dates=attendanceCalendar('2026-11');assert.equal(dates[0],'2026-10-26');assert.equal(dates.at(-1),'2026-12-06');
+ const days=Object.fromEntries(dates.map((date,i)=>[date,i%7<5?'work':'rest']));let result=attendanceProgress('2026-11',days);assert.equal(result.workDays,21);assert.equal(result.qualified,false);
+ days['2026-11-01']='work';result=attendanceProgress('2026-11',days);assert.equal(result.workDays,22);assert.equal(result.awardCents,200000);
+ const missing={...days};delete missing['2026-12-01'];assert.equal(attendanceProgress('2026-11',missing).status,'待完成登記');assert.equal(attendanceProgress('2026-11',missing).awardCents,0);
+ const overRest={...days,'2026-11-02':'rest','2026-11-07':'work'};overRest['2026-11-03']='rest';overRest['2026-11-08']='work';overRest['2026-11-04']='rest';overRest['2026-11-14']='work';assert(attendanceProgress('2026-11',overRest).workDays>=22);assert.equal(attendanceProgress('2026-11',overRest).qualified,false);
+});
+
+test('熱銷排行可排除租金電費，淨銷售額仍保留實際收費',async()=>{
+ const {analyze}=await import('../assets/metrics.js');const r=analyze([{...order('fee','2026-11-01T00:00:00Z',[{...item('fee-rent',1,2500,'額外費用'),name:'租金位子',unit:'筆',picked:true},{...item('p1',2,50),name:'商品',unit:'包',picked:true}]),status:'shipped',returns:[]}]);assert.equal(r.revenue,2600);assert.deepEqual(r.rows.filter(i=>!i.extraFee).map(i=>i.id),['p1']);
+});
