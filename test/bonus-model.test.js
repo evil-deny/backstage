@@ -42,5 +42,5 @@ test('全勤需至少22天、每週最多休兩天，跨月及漏登記不得誤
 });
 
 test('熱銷排行可排除租金電費，淨銷售額仍保留實際收費',async()=>{
- const {analyze}=await import('../assets/metrics.js');const r=analyze([{...order('fee','2026-11-01T00:00:00Z',[{...item('fee-rent',1,2500,'額外費用'),name:'租金位子',unit:'筆',picked:true},{...item('p1',2,50),name:'商品',unit:'包',picked:true}]),status:'shipped',returns:[]}]);assert.equal(r.revenue,2600);assert.deepEqual(r.rows.filter(i=>!i.extraFee).map(i=>i.id),['p1']);
+ const {analyze}=await import('../assets/metrics.js');const r=analyze([{...order('fee','2026-11-01T00:00:00Z',[{...item('fee-rent',1,2500,'額外費用'),name:'租金位子',unit:'筆',picked:true},{...item('p1',2,50),name:'商品',unit:'包',picked:true}]),status:'shipped',returns:[]}]);assert.equal(r.revenue,2600);const goods=analyze([{...order('fee','2026-11-01T00:00:00Z',[{...item('fee-rent',1,2500,'額外費用'),name:'租金位子（景美）',picked:true},{...item('p1',2,50),name:'商品',picked:true}]),status:'shipped',returns:[]}],{excludeFees:true});assert.equal(goods.revenue,100);assert.equal(goods.qty,2);assert.equal(goods.rows.length,1);assert.deepEqual(r.rows.filter(i=>!i.extraFee).map(i=>i.id),['p1']);
 });
