@@ -16,3 +16,18 @@ test('結帳僅選既有批發人、移除電話與手動費用，訂單租金�
  orders[0].items[0].market=true;orders[0].items[0].price=0;ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});assert.match(elements.get('billingOrderLines').innerHTML,/data-market=/);assert.equal(elements.get('createBill').disabled,true);elements.get('billingOrderLines').querySelectorAll=()=>[{value:'150',dataset:{market:JSON.stringify(['test-order','p1'])}}];elements.get('billingOrderLines').oninput();assert.equal(elements.get('createBill').disabled,false);await elements.get('createBill').onclick();assert.equal(sent.marketPrices[JSON.stringify(['test-order','p1'])],150);assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 2,800/);
  }finally{delete globalThis.document;}
 });
+
+
+test('頁首收款依批發人與日期篩選，可直接標記並更新開啟中的結帳明細',async()=>{
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),els=new Map(),events={};let modalCalls=0,lastTask;
+ for(const [,id]of html.matchAll(/id="([^"]+)"/g))els.set(id,{value:'',dataset:{},innerHTML:'',textContent:'',disabled:false,open:false,addEventListener(){},querySelectorAll:()=>[],showModal(){this.open=true;modalCalls++;}});
+ globalThis.document={getElementById:id=>{assert(els.has(id),id);return els.get(id);},addEventListener:(type,fn)=>events[type]=fn};
+ const date=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),base={id:'invoice-target',person:{name:'甲',phone:''},date,orders:[{id:'order-a'}],lines:[],manualItems:[],credits:[],paidAt:null,rentCents:0,utilitiesCents:0,goodsCents:10000,manualCents:0,creditCents:0,payableCents:10000,carryCents:0};
+ const data={revision:0,bills:[base,{...base,id:'other-day',date:'2020-01-01'},{...base,id:'other-person',person:{name:'乙',phone:''}},{...base,id:'paid-current',paidAt:'2026-11-30',payableCents:5000}],manualReturns:[],deletedPeople:[],removedPersonKeys:[]};let ui,paidCalls=0;
+ const click=async dataset=>{events.click({target:{closest:()=>({dataset,disabled:false})}});await lastTask;};
+ try{ui=initBilling({api:async(path,method,body)=>{assert.equal(path,'admin/billing/paid');assert.equal(body.invoiceId,'invoice-target');paidCalls++;data.bills=data.bills.map(b=>b.id===body.invoiceId?{...b,paidAt:'2026-11-30T01:00:00Z'}:b);return data.bills[0];},ask:async()=>true,toast:()=>{},getOrders:()=>[],getProducts:()=>[],refresh:async()=>ui.update(data),run:fn=>(lastTask=fn()),csv:()=>{}});els.get('billingRecordFilter').value='active';els.get('billingPerson').value=JSON.stringify(['甲','']);ui.update(data);
+ const top=els.get('billingQuickPayments').innerHTML;assert(top.includes('invoice-target'));assert(top.includes('paid-current'));assert(!top.includes('other-day'));assert(!top.includes('other-person'));assert.match(els.get('billingPaymentSummary').innerHTML,/未收款 · 1 張/);
+ await click({showBill:'invoice-target'});assert.equal(modalCalls,1);assert.match(els.get('billDetailBody').innerHTML,/data-pay-bill="invoice-target"/);
+ await click({payBill:'invoice-target'});assert.equal(paidCalls,1);assert.match(els.get('billingPaymentSummary').innerHTML,/未收款 · 0 張/);assert.match(els.get('billingPaymentSummary').innerHTML,/已收款 · 2 張/);assert(!els.get('billingQuickPayments').innerHTML.includes('data-pay-bill="invoice-target"'));assert(!els.get('billDetailBody').innerHTML.includes('data-pay-bill='));assert.match(els.get('billDetailBody').innerHTML,/✓ 已收款/);assert.equal(modalCalls,1);
+ }finally{delete globalThis.document;}
+});
