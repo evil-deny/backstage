@@ -334,7 +334,7 @@
   <script src="/cloud-sync.js" data-staff-session="true"></script>
   <script type="module">
     import {EXTRA_FEES,isExtraFee,extraFeeItems,requireRentAmount} from "./assets/extra-fees.js?v=rent-required-20261127";
-    import {receiptShareGroups,receiptSections} from "./assets/receipt-share.js?v=picking-label-20261127";
+    import {receiptShareGroups,receiptSections,formatOrderTime} from "./assets/receipt-share.js?v=weekday-20261129";
     import {shippedQuantity,plannedQuantity} from "./assets/fulfillment.js?v=20261127";
     import {orderLabel,sourceLabel,sourceClass} from "/order-display.js";
     import {catalogOrder,catalogGroups} from "/catalog-order.js";
@@ -383,7 +383,7 @@
     function attrText(v){ return String(v||"").replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;"); }
     function cssText(v){ return attrText(v).replaceAll("'","&#39;"); }
     function money(v){ return "$" + Number(v || 0).toLocaleString("zh-TW"); }
-    function nowText(){ return new Date().toLocaleString("zh-TW",{hour12:false,month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}); }
+    function nowText(){ return formatOrderTime(new Date()); }
     function dateKey(date){ return date.toISOString().slice(0,10); }
     function orderDate(order){ return order.createdAtISO ? new Date(order.createdAtISO) : new Date(); }
     function rawProduct(id){ return [...PRODUCTS,...(state.customProducts||[])].find(p => p.id === id); }
@@ -559,7 +559,8 @@
     }
 
     function renderReceipt(){
-      pendingOrder = { name:document.getElementById("customerName").value.trim(), note:document.getElementById("customerNote").value.trim(), items:cartItems(), rentAmount:requireRentAmount(feeAmounts.rent), createdAt:nowText(), createdAtISO:new Date().toISOString() };
+      const createdAtISO=new Date().toISOString();
+      pendingOrder = { name:document.getElementById("customerName").value.trim(), note:document.getElementById("customerNote").value.trim(), items:cartItems(), rentAmount:requireRentAmount(feeAmounts.rent), createdAt:formatOrderTime(createdAtISO), createdAtISO };
       drawReceipt();
     }
     function drawReceipt(){
@@ -910,7 +911,7 @@
     // Preserve the existing order/shipping/return interface while all writes use
     // the same API as backstage and customer. Legacy localStorage is untouched.
     let cloudBusy=false,refreshingCloud=false,cloudRequestId=null;
-    function normalizeCloudOrders(orders){return orders.filter(o=>!o.archivedAt).map(o=>({...o,createdAtISO:o.createdAt,createdAt:new Date(o.createdAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}),items:o.items.map(i=>({...i,custom:!!i.custom,picked:i.picked??(['shipped','returned'].includes(o.status))})),returns:(o.returns||[]).map(i=>({...i,custom:!!i.custom}))}));}
+    function normalizeCloudOrders(orders){return orders.filter(o=>!o.archivedAt).map(o=>({...o,createdAtISO:o.createdAt,createdAt:formatOrderTime(o.createdAt),items:o.items.map(i=>({...i,custom:!!i.custom,picked:i.picked??(['shipped','returned'].includes(o.status))})),returns:(o.returns||[]).map(i=>({...i,custom:!!i.custom}))}));}
     async function refreshCloud(force=false){
       if(refreshingCloud||(!force&&(cloudBusy||document.getElementById('receiptModal').classList.contains('show'))))return;
       refreshingCloud=true;
@@ -930,7 +931,7 @@
     async function loadMyOrders(){
       const target=document.getElementById('myOrdersList');target.textContent='正在載入…';
       try{const orders=await FuyuanCloud.request('/staff/my-orders'),labels={new:'待出貨',picking:'揀貨中',shipped:'已出貨',returned:'有退貨',cancelled:'已取消'};
-      target.innerHTML=orders.map(o=>`<article class="history-receipt"><header><h3>福緣訂單明細</h3><div class="receipt-number"><strong>${attrText(orderLabel(o.id))}</strong><span class="badge">${attrText(labels[o.status]||o.status)}</span></div></header><div class="receipt-info"><div><strong>訂購人</strong>${attrText(o.name)}</div><div><strong>開單時間</strong>${attrText(new Date(o.createdAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}))}</div></div><table><thead><tr><th>品項</th><th>單價</th><th>數量</th><th>小計</th></tr></thead><tbody>${receiptSections(o.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item:i})=>{const returned=(o.returns||[]).filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);return `<tr><td><strong>${attrText(i.name)}</strong>${['shipped','returned'].includes(o.status)&&shippedQuantity(i)<i.qty?`<small>實出 ${shippedQuantity(i)} / ${attrText(i.unit||'件')}</small>`:''}${returned?`<small>退貨 ${returned} / ${attrText(i.unit||'件')}</small>`:''}</td><td>${i.market?'時價':money(i.price)}</td><td>${i.qty} / ${attrText(i.unit||'件')}</td><td>${i.market?'時價':money(i.price*(['shipped','returned'].includes(o.status)?shippedQuantity(i):i.qty))}</td></tr>`}).join('')).join('')}</tbody></table><footer><div><span>訂單金額</span><strong>${money(o.total)}${o.market?'＋時價':''}</strong></div><div><span>退貨金額</span><span>${money((o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0))}</span></div></footer>${o.note?`<p class="receipt-note"><strong>備註：</strong>${attrText(o.note)}</p>`:''}</article>`).join('')||'<div class="empty">目前沒有訂單。</div>';
+      target.innerHTML=orders.map(o=>`<article class="history-receipt"><header><h3>福緣訂單明細</h3><div class="receipt-number"><strong>${attrText(orderLabel(o.id))}</strong><span class="badge">${attrText(labels[o.status]||o.status)}</span></div></header><div class="receipt-info"><div><strong>訂購人</strong>${attrText(o.name)}</div><div><strong>開單時間</strong>${attrText(formatOrderTime(o.createdAt))}</div></div><table><thead><tr><th>品項</th><th>單價</th><th>數量</th><th>小計</th></tr></thead><tbody>${receiptSections(o.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item:i})=>{const returned=(o.returns||[]).filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);return `<tr><td><strong>${attrText(i.name)}</strong>${['shipped','returned'].includes(o.status)&&shippedQuantity(i)<i.qty?`<small>實出 ${shippedQuantity(i)} / ${attrText(i.unit||'件')}</small>`:''}${returned?`<small>退貨 ${returned} / ${attrText(i.unit||'件')}</small>`:''}</td><td>${i.market?'時價':money(i.price)}</td><td>${i.qty} / ${attrText(i.unit||'件')}</td><td>${i.market?'時價':money(i.price*(['shipped','returned'].includes(o.status)?shippedQuantity(i):i.qty))}</td></tr>`}).join('')).join('')}</tbody></table><footer><div><span>訂單金額</span><strong>${money(o.total)}${o.market?'＋時價':''}</strong></div><div><span>退貨金額</span><span>${money((o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0))}</span></div></footer>${o.note?`<p class="receipt-note"><strong>備註：</strong>${attrText(o.note)}</p>`:''}</article>`).join('')||'<div class="empty">目前沒有訂單。</div>';
       }catch(e){target.textContent=e.message;}
     }
     document.getElementById('refreshMyOrders').onclick=loadMyOrders;
