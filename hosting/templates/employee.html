@@ -336,7 +336,7 @@
 
   <script src="/cloud-sync.js" data-staff-session="true"></script>
   <script type="module">
-    import {EXTRA_FEES,isExtraFee,extraFeeItems,requireRentAmount,requireRentalDetails,rentalItemName,RENT_LOCATIONS} from "./assets/extra-fees.js?v=rental-locations-13-20261129";
+    import {EXTRA_FEES,isExtraFee,extraFeeItems,requireRentAmount,requireRentalDetails,rentalItemName,RENT_LOCATIONS,defaultRentalDate} from "./assets/extra-fees.js?v=rental-tomorrow-20261129";
     import {receiptShareGroups,receiptSections,formatOrderTime} from "./assets/receipt-share.js?v=weekday-20261129";
     import {shippedQuantity,plannedQuantity} from "./assets/fulfillment.js?v=20261127";
     import {orderLabel,sourceLabel,sourceClass} from "/order-display.js";
@@ -531,13 +531,13 @@
     }
     function syncRentalFields(){
       const shown=Number(feeAmounts.rent)>0,details=document.getElementById('rentalDetails');if(!details)return;details.hidden=!shown;
-      if(shown&&!feeAmounts.rentDate)feeAmounts.rentDate=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+      if(shown&&!feeAmounts.rentDate)feeAmounts.rentDate=defaultRentalDate();
       details.querySelectorAll('[data-rent-detail]').forEach(input=>{input.required=shown;input.value=feeAmounts[input.dataset.rentDetail]||'';});
     }
     function renderProducts(){
       renderSupplyTabs();
       document.querySelector('.staff-search-tools').hidden=activeSupply==='fees';
-      if(activeSupply==='fees'){if(Number(feeAmounts.rent)>0&&!feeAmounts.rentDate)feeAmounts.rentDate=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+      if(activeSupply==='fees'){if(Number(feeAmounts.rent)>0&&!feeAmounts.rentDate)feeAmounts.rentDate=defaultRentalDate();
         document.getElementById('productList').innerHTML=`<section class="staff-list"><div class="staff-list-heading"><h2>額外費用</h2><span>金額以元為單位</span></div><div class="extra-fee-fields"><label>租金金額（必填）<input required aria-required="true" type="number" min="0" max="100000000" step="1" inputmode="numeric" data-fee-amount="rent" value="${attrText(feeAmounts.rent)}" placeholder="沒有費用請填 0" aria-label="租金金額（元）"></label><div id="rentalDetails" class="rental-details" ${Number(feeAmounts.rent)>0?'':'hidden'}><label>租金位子名稱<select data-rent-detail="rentName" aria-label="租金位子名稱" ${Number(feeAmounts.rent)>0?'required':''}><option value="">請選擇位子名稱</option>${RENT_LOCATIONS.map(name=>`<option value="${attrText(name)}" ${feeAmounts.rentName===name?'selected':''}>${attrText(name)}</option>`).join('')}</select></label><label>租用日期<input type="date" data-rent-detail="rentDate" value="${attrText(feeAmounts.rentDate)}" ${Number(feeAmounts.rent)>0?'required':''} aria-label="租用日期"></label></div></div></section>`;
         updateTotal();return;
       }

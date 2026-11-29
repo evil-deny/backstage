@@ -26,3 +26,5 @@ export function requireRentalDetails(amount,details){
  return {name,date};
 }
 export function rentalItemName(item){return item.id==='fee-rent'&&item.name==='租金位子'&&item.rental?.name&&item.rental?.date?`租金位子（${item.rental.name} · ${item.rental.date}）`:item.name;}
+
+export const defaultRentalDate=(now=new Date())=>new Date(new Date(now).getTime()+86400000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
