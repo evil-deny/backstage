@@ -132,3 +132,10 @@ sidebarScroll.addEventListener('scroll',()=>{
  clearTimeout(sidebarScrollTimer);
  sidebarScrollTimer=setTimeout(()=>sidebarScroll.classList.remove('is-scrolling'),900);
 },{passive:true});
+
+const quickMenuToggle=$('mobileQuickMenuToggle'),quickMenu=$('backstageQuickMenu'),phoneLayout=window.matchMedia('(max-width:600px)');
+function closeQuickMenu(){quickMenu.classList.remove('is-open');quickMenuToggle.setAttribute('aria-expanded','false');quickMenuToggle.setAttribute('aria-label','開啟功能選單');}
+quickMenuToggle.onclick=()=>{if(!phoneLayout.matches)return;const open=quickMenuToggle.getAttribute('aria-expanded')!=='true';quickMenu.classList.toggle('is-open',open);quickMenuToggle.setAttribute('aria-expanded',String(open));quickMenuToggle.setAttribute('aria-label',open?'關閉功能選單':'開啟功能選單');};
+document.addEventListener('click',e=>{if(!phoneLayout.matches||quickMenuToggle.contains(e.target))return;if(!quickMenu.contains(e.target)||e.target.closest('a,button'))closeQuickMenu();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&quickMenuToggle.getAttribute('aria-expanded')==='true'){closeQuickMenu();quickMenuToggle.focus();}});
+phoneLayout.addEventListener('change',closeQuickMenu);
