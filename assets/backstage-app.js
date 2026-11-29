@@ -1,5 +1,5 @@
 import {shippedQuantity} from './fulfillment.js';
-import {initDailySummary} from './daily-summary-ui.js?v=fulfillment-20261127';
+import {initDailySummary} from './daily-summary-ui.js?v=purchase-qty-20261129';
 import {initBackups} from './backup-ui.js?v=purge-20261125';
 import {initBilling} from './billing-ui.js?v=fulfillment-20261127';
 import {orderLabel,sourceLabel,sourceClass} from './order-display.js';
