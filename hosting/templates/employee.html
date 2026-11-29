@@ -278,6 +278,8 @@
 .ship-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;border:1px solid var(--line);border-radius:10px;background:#f8fafc;padding:12px}.ship-item .check{border:0;padding:0;grid-template-columns:24px minmax(0,1fr);background:transparent}.ship-item small{display:block;font-size:14px;margin-top:5px;color:var(--muted)}.ship-quantity{display:grid;grid-template-columns:auto 84px auto;gap:8px;align-items:center;font-size:16px;font-weight:700}.ship-quantity input{width:84px;min-height:48px;text-align:center;font-size:20px}@media(max-width:600px){.ship-item{grid-template-columns:1fr}.ship-quantity{justify-content:end}}
 
 .receipt-category td,.history-receipt .receipt-category td{background:#e8f3ef;color:#164e3d;font-size:18px;font-weight:800;text-align:left;padding:12px!important}
+
+.receipt-qty-number{font-weight:850;color:#0f766e;font-size:1.25em;font-variant-numeric:tabular-nums;print-color-adjust:exact;-webkit-print-color-adjust:exact}.receipt-qty-unit{font-weight:400;color:#475569;font-size:.95em}
 </style>
 </head>
 <body>
@@ -579,7 +581,7 @@
             </div>
             <table class="receipt-table">
               <thead><tr><th>商品</th><th>單價</th><th>數量</th><th>小計</th></tr></thead>
-              <tbody>${receiptSections(pendingOrder.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item,index})=>`<tr><td><strong>${itemName(item)}</strong><div class="receipt-edit" ${submitted||isExtraFee(item)?'hidden':''}><button data-receipt-dec="${index}">−</button><button data-receipt-inc="${index}">＋</button><button class="remove" data-receipt-remove="${index}">刪除</button></div></td><td>${money(itemPrice(item))}${isExtraFee(item)&&item.id!=='fee-rent'&&!submitted?`<button class="remove" data-receipt-remove="${index}">移除費用</button>`:""}</td><td>${item.qty} / ${itemUnit(item)}</td><td>${money(itemSubtotal(item))}</td></tr>`).join("")).join("") || `<tr><td colspan="4">訂單已沒有品項。</td></tr>`}</tbody>
+              <tbody>${receiptSections(pendingOrder.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item,index})=>`<tr><td><strong>${itemName(item)}</strong><div class="receipt-edit" ${submitted||isExtraFee(item)?'hidden':''}><button data-receipt-dec="${index}">−</button><button data-receipt-inc="${index}">＋</button><button class="remove" data-receipt-remove="${index}">刪除</button></div></td><td>${money(itemPrice(item))}${isExtraFee(item)&&item.id!=='fee-rent'&&!submitted?`<button class="remove" data-receipt-remove="${index}">移除費用</button>`:""}</td><td><span class="receipt-qty-number">${item.qty}</span><span class="receipt-qty-unit"> / ${itemUnit(item)}</span></td><td>${money(itemSubtotal(item))}</td></tr>`).join("")).join("") || `<tr><td colspan="4">訂單已沒有品項。</td></tr>`}</tbody>
             </table>
             <div class="receipt-total-row"><span>總金額</span><strong>${money(total)}</strong></div>
           </div>
@@ -591,7 +593,7 @@
           ${pendingOrder.note?`<p><strong>備註：</strong>${pendingOrder.note}</p>`:""}
           <table class="print-table">
             <thead><tr><th>商品</th><th>單價</th><th>數量</th><th>總額</th></tr></thead>
-            <tbody>${receiptSections(pendingOrder.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item})=>`<tr><td>${itemName(item)}</td><td>${money(itemPrice(item))}</td><td>${item.qty} / ${itemUnit(item)}</td><td>${money(itemSubtotal(item))}</td></tr>`).join("")).join("")}</tbody>
+            <tbody>${receiptSections(pendingOrder.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item})=>`<tr><td>${itemName(item)}</td><td>${money(itemPrice(item))}</td><td><span class="receipt-qty-number">${item.qty}</span><span class="receipt-qty-unit"> / ${itemUnit(item)}</span></td><td>${money(itemSubtotal(item))}</td></tr>`).join("")).join("")}</tbody>
           </table>
           <div class="print-total">總金額：${money(total)}</div>
         </div>`;
@@ -616,7 +618,7 @@
       const rows=receiptSections(items,id=>product(id)?.category).flatMap(section=>[{kind:'category',name:section.category},...section.entries.map(({item})=>({
         name:itemName(item),
         price:money(itemPrice(item)),
-        qty:String(item.qty)+" / "+(item.unit??"件"),
+        quantity:String(item.qty),unit:item.unit??"件",
         subtotal:money(itemSubtotal(item))
       }))]);
       const total=items.reduce((sum,i)=>sum+itemSubtotal(i),0);
@@ -649,7 +651,7 @@
       ctx.fillText(`大名：${pendingOrder.name}`,padding,94);
       ctx.fillText(`開單時間：${pendingOrder.createdAt}`,padding,132);
       if(pendingOrder.note) ctx.fillText(`備註：${pendingOrder.note}`,padding,170);
-      const cols=[padding,padding+500,padding+660,padding+780,width-padding];
+      const cols=[padding,padding+460,padding+600,padding+760,width-padding];
       ctx.strokeStyle="#333333";
       ctx.lineWidth=2;
       ctx.font='bold 26px "Microsoft JhengHei", sans-serif';
@@ -676,7 +678,13 @@
         wrapCanvasText(ctx,row.name,cols[0]+12,y+10,nameWidth,lineHeight);
         ctx.textAlign="right";
         ctx.fillText(row.price,cols[2]-12,y+10);
-        ctx.fillText(row.qty,cols[3]-12,y+10,cols[3]-cols[2]-24);
+        const quantityWidth=cols[3]-cols[2]-24,numberMaxWidth=Math.min(70,Math.floor(quantityWidth*.45));
+        ctx.font='bold 32px "Microsoft JhengHei", sans-serif';ctx.fillStyle='#0f766e';ctx.textAlign='left';
+        const numberWidth=Math.min(ctx.measureText(row.quantity).width,numberMaxWidth);
+        ctx.fillText(row.quantity,cols[2]+12,y+7,numberMaxWidth);
+        ctx.font='24px "Microsoft JhengHei", sans-serif';ctx.fillStyle='#475569';ctx.textAlign='right';
+        ctx.fillText('/ '+row.unit,cols[3]-12,y+12,Math.max(20,quantityWidth-numberWidth-8));
+        ctx.font='26px "Microsoft JhengHei", sans-serif';ctx.fillStyle='#111111';
         ctx.fillText(row.subtotal,cols[4]-12,y+10);
         ctx.textAlign="left";
         y+=h;
@@ -931,7 +939,7 @@
     async function loadMyOrders(){
       const target=document.getElementById('myOrdersList');target.textContent='正在載入…';
       try{const orders=await FuyuanCloud.request('/staff/my-orders'),labels={new:'待出貨',picking:'揀貨中',shipped:'已出貨',returned:'有退貨',cancelled:'已取消'};
-      target.innerHTML=orders.map(o=>`<article class="history-receipt"><header><h3>福緣訂單明細</h3><div class="receipt-number"><strong>${attrText(orderLabel(o.id))}</strong><span class="badge">${attrText(labels[o.status]||o.status)}</span></div></header><div class="receipt-info"><div><strong>訂購人</strong>${attrText(o.name)}</div><div><strong>開單時間</strong>${attrText(formatOrderTime(o.createdAt))}</div></div><table><thead><tr><th>品項</th><th>單價</th><th>數量</th><th>小計</th></tr></thead><tbody>${receiptSections(o.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item:i})=>{const returned=(o.returns||[]).filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);return `<tr><td><strong>${attrText(i.name)}</strong>${['shipped','returned'].includes(o.status)&&shippedQuantity(i)<i.qty?`<small>實出 ${shippedQuantity(i)} / ${attrText(i.unit||'件')}</small>`:''}${returned?`<small>退貨 ${returned} / ${attrText(i.unit||'件')}</small>`:''}</td><td>${i.market?'時價':money(i.price)}</td><td>${i.qty} / ${attrText(i.unit||'件')}</td><td>${i.market?'時價':money(i.price*(['shipped','returned'].includes(o.status)?shippedQuantity(i):i.qty))}</td></tr>`}).join('')).join('')}</tbody></table><footer><div><span>訂單金額</span><strong>${money(o.total)}${o.market?'＋時價':''}</strong></div><div><span>退貨金額</span><span>${money((o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0))}</span></div></footer>${o.note?`<p class="receipt-note"><strong>備註：</strong>${attrText(o.note)}</p>`:''}</article>`).join('')||'<div class="empty">目前沒有訂單。</div>';
+      target.innerHTML=orders.map(o=>`<article class="history-receipt"><header><h3>福緣訂單明細</h3><div class="receipt-number"><strong>${attrText(orderLabel(o.id))}</strong><span class="badge">${attrText(labels[o.status]||o.status)}</span></div></header><div class="receipt-info"><div><strong>訂購人</strong>${attrText(o.name)}</div><div><strong>開單時間</strong>${attrText(formatOrderTime(o.createdAt))}</div></div><table><thead><tr><th>品項</th><th>單價</th><th>數量</th><th>小計</th></tr></thead><tbody>${receiptSections(o.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item:i})=>{const returned=(o.returns||[]).filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);return `<tr><td><strong>${attrText(i.name)}</strong>${['shipped','returned'].includes(o.status)&&shippedQuantity(i)<i.qty?`<small>實出 ${shippedQuantity(i)} / ${attrText(i.unit||'件')}</small>`:''}${returned?`<small>退貨 ${returned} / ${attrText(i.unit||'件')}</small>`:''}</td><td>${i.market?'時價':money(i.price)}</td><td><span class="receipt-qty-number">${i.qty}</span><span class="receipt-qty-unit"> / ${attrText(i.unit||'件')}</span></td><td>${i.market?'時價':money(i.price*(['shipped','returned'].includes(o.status)?shippedQuantity(i):i.qty))}</td></tr>`}).join('')).join('')}</tbody></table><footer><div><span>訂單金額</span><strong>${money(o.total)}${o.market?'＋時價':''}</strong></div><div><span>退貨金額</span><span>${money((o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0))}</span></div></footer>${o.note?`<p class="receipt-note"><strong>備註：</strong>${attrText(o.note)}</p>`:''}</article>`).join('')||'<div class="empty">目前沒有訂單。</div>';
       }catch(e){target.textContent=e.message;}
     }
     document.getElementById('refreshMyOrders').onclick=loadMyOrders;
