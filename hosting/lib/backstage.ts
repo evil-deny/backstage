@@ -67,7 +67,12 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   const admin=await isAdmin(request,db,config),staff=admin||await isStaff(request,db,config);
   if(path.startsWith('/api/staff/')&&!staff)fail(401,'請使用白名單 Google 帳號登入員工系統');
   if(path==='/api/staff/profile'&&method==='GET'){const email=await staffEmail(request,db);const profile=await db.prepare('SELECT name FROM staff_profiles WHERE email=?').bind(email).first<any>();const previous=profile?null:await db.prepare("SELECT json_extract(body,'$.name') AS name FROM order_records WHERE json_extract(body,'$.orderedBy')=? AND json_extract(body,'$.deletedAt') IS NULL ORDER BY rowid DESC LIMIT 1").bind(email).first<any>();return reply(200,{name:profile?.name||previous?.name||''});}
-  if(path==='/api/staff/my-orders'&&method==='GET'){const email=await staffEmail(request,db);return reply(200,(await createRepository(db).orders()).filter(o=>(o as any).orderedBy===email&&!o.deletedAt));}
+  if(path==='/api/staff/my-orders'&&method==='GET'){
+   const email=await staffEmail(request,db),rows=await db.prepare(`SELECT o.body,o.revision,json_extract(i.body,'$.paidAt') AS paid_at
+    FROM order_records o LEFT JOIN billing_claims c ON c.order_id=o.id LEFT JOIN billing_invoices i ON i.id=c.invoice_id
+    WHERE json_extract(o.body,'$.orderedBy')=? AND json_extract(o.body,'$.deletedAt') IS NULL ORDER BY o.rowid DESC`).bind(email).all<any>();
+   return reply(200,rows.results.map(row=>({...JSON.parse(row.body),revision:row.revision,paymentStatus:row.paid_at?'paid':'unpaid',paidAt:row.paid_at||null})));
+  }
   if(path==='/api/staff/access')return staff?reply(200,{staff:true,admin}):reply(401,{error:'請使用白名單 Google 帳號登入員工系統'});
   if(path==='/api/health')return reply(200,{ok:true});
   if(path==='/api/auth/config'&&method==='GET')return reply(200,{provider:'google',configured:!!config.GOOGLE_CLIENT_ID});

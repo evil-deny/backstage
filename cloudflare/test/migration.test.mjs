@@ -152,3 +152,19 @@ test('逐日出攤只限管理員、拒絕錯誤與未來日期，跨月份保�
  const updated=await request('admin/bonus-attendance',{...body,revision:1,days:{'2020-11-01':null,'2020-12-01':'work'}});assert.equal(updated.status,200);assert.equal(updated.body.days['2020-11-01'],undefined);assert.equal(updated.body.days['2020-11-02'],'rest');assert.equal(updated.body.days['2020-12-01'],'work');
  const snapshot=await snapshotDatabase(db),restored=new DatabaseSync(':memory:');restored.exec(snapshotToSql(snapshot));assert.equal(JSON.parse(restored.prepare('SELECT body FROM bonus_attendance WHERE id=?').get(saved.body.key).body).days['2020-12-01'],'work');
 });
+
+
+test('員工明細依結帳單連動收款狀態，僅回傳本人訂單且出貨狀態不變',async()=>{
+ const ids=['payment-one','payment-two','payment-pending','payment-other','payment-deleted'];
+ for(const id of ids){const o={id,channel:'order',orderedBy:id==='payment-other'?'other@example.test':'staff@example.test',name:'收款測試',phone:'',createdAt:'2026-11-30T00:00:00Z',status:'shipped',items:[],returns:[],total:100,revision:1,...(id==='payment-deleted'?{deletedAt:'2026-11-30'}:{})};sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(id,'request-'+id,JSON.stringify(o),1);}
+ const invoice={id:'payment-invoice',person:{name:'收款測試',phone:''},orders:ids.filter(id=>id!=='payment-pending').map(id=>({id})),lines:[],credits:[],paidAt:null};
+ sql.prepare('INSERT INTO billing_invoices VALUES(?,?)').run(invoice.id,JSON.stringify(invoice));for(const o of invoice.orders)sql.prepare('INSERT INTO billing_claims VALUES(?,?)').run(o.id,invoice.id);
+ const get=async(auth=staffToken)=>handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:auth?{Authorization:'Bearer '+auth}:{}}),db,config);
+ assert.equal((await get('')).status,401);let orders=await(await get()).json();assert(!orders.some(o=>o.id==='payment-other'||o.id==='payment-deleted'));assert.equal(orders.find(o=>o.id==='payment-one').paymentStatus,'unpaid');
+ const revision=sql.prepare("SELECT revision FROM billing_state WHERE id='main'").get().revision;
+ const response=await handleBackstage(new Request('https://api.example.test/api/admin/billing/paid',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),invoiceId:invoice.id,revision})}),db,config);assert.equal(response.status,200);
+ orders=await(await get()).json();for(const id of ['payment-one','payment-two']){const o=orders.find(o=>o.id===id);assert.equal(o.paymentStatus,'paid');assert(o.paidAt);assert.equal(o.status,'shipped');assert.equal(o.invoiceId,undefined);}
+ assert.equal(orders.find(o=>o.id==='payment-pending').paymentStatus,'unpaid');assert.equal(orders.find(o=>o.id==='payment-pending').paidAt,null);
+ // Archiving a bill hides the record but does not undo an actual payment.
+ const paid=await response.json();sql.prepare('UPDATE billing_invoices SET body=? WHERE id=?').run(JSON.stringify({...paid,deletedAt:'2026-11-30'}),invoice.id);assert.equal((await(await get()).json()).find(o=>o.id==='payment-one').paymentStatus,'paid');
+});
