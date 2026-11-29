@@ -6,7 +6,7 @@
 - `DB`：`fuyuan-production`，正式營運資料。
 - `BACKUPS`：`fuyuan-backups`，獨立的備份資料庫。
 - 未啟用 R2，未升級 Workers Paid。免費方案仍有容量、請求與讀寫額度；達上限可能停止服務，不會由本程式自動升級付費。
-- 管理員：`gooddenny931213@gmail.com`；員工由後台白名單管理。顧客仍免登入。
+- 管理員：`gooddenny931213@gmail.com`、`aa0980221737@gmail.com`；員工由後台白名單管理。顧客仍免登入。
 
 ## 每日備份
 
