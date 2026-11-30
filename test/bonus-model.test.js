@@ -28,7 +28,7 @@ test('頁面讀取月份、顯示達標明細與 CSV，錯誤日期停用匯出'
  globalThis.document={getElementById(id){if(!ids.has(id))ids.set(id,element());return ids.get(id);},createElement:element,addEventListener(){}};
  try{const {initBonus}=await import('../assets/bonus-ui.js');const ui=initBonus({api:async(path,method,body)=>{requests.push({path,method,body});return {key:JSON.stringify([body.person.name,body.person.phone.replace(/[\s-]/g,'')]),person:body.person,days:body.days,revision:1};},run:fn=>fn(),toast:()=>{},csv:(...args)=>exports.push(args)});ids.get('bonusMonth').value='2026-11';
  ui.update([order('a','2026-11-01T01:00:00Z',[item('a',1,250)])],[],{settings,revision:1});assert.match(ids.get('bonusPeople').innerHTML,/甲/);assert.match(ids.get('bonusPeople').innerHTML,/NT\$ 30/);assert.match(ids.get('bonusDays').innerHTML,/2026-11-01/);assert.equal(ids.get('bonusMonthField').hidden,false);ids.get('exportBonus').onclick();assert(exports[0][1].some(r=>r.includes(250)));
- ids.get('bonusCalendar').onclick({target:{closest:()=>({dataset:{attendanceDate:'2026-11-01'}})}});assert.equal(ids.get('bonusMonth').disabled,true);assert.match(ids.get('bonusAttendanceStatus').textContent,/尚未儲存/);await ids.get('saveBonusAttendance').onclick();assert.equal(requests[0].path,'admin/bonus-attendance');assert.equal(requests[0].body.days['2026-11-01'],'work');assert.equal(ids.get('bonusMonth').disabled,false);ids.get('bonusMonth').value='';ids.get('bonusMonth').onchange();assert.equal(ids.get('exportBonus').disabled,true);assert.match(ids.get('bonusError').textContent,/月份/);
+ ids.get('bonusCalendar').onclick({target:{closest:()=>({dataset:{attendanceDate:'2026-11-01'}})}});assert.equal(ids.get('bonusMonth').disabled,false);assert.match(ids.get('bonusAttendanceStatus').textContent,/尚未儲存/);await ids.get('saveBonusAttendance').onclick();assert.equal(requests[0].path,'admin/bonus-attendance');assert.equal(requests[0].body.days['2026-11-01'],'work');assert.equal(ids.get('bonusMonth').disabled,false);ids.get('bonusMonth').value='';ids.get('bonusMonth').onchange();assert.equal(ids.get('exportBonus').disabled,true);assert.match(ids.get('bonusError').textContent,/月份/);
  }finally{delete globalThis.document;}
 });
 
@@ -43,4 +43,22 @@ test('全勤需至少22天、每週最多休兩天，跨月及漏登記不得誤
 
 test('熱銷排行可排除租金電費，淨銷售額仍保留實際收費',async()=>{
  const {analyze}=await import('../assets/metrics.js');const r=analyze([{...order('fee','2026-11-01T00:00:00Z',[{...item('fee-rent',1,2500,'額外費用'),name:'租金位子',unit:'筆',picked:true},{...item('p1',2,50),name:'商品',unit:'包',picked:true}]),status:'shipped',returns:[]}]);assert.equal(r.revenue,2600);const goods=analyze([{...order('fee','2026-11-01T00:00:00Z',[{...item('fee-rent',1,2500,'額外費用'),name:'租金位子（景美）',picked:true},{...item('p1',2,50),name:'商品',picked:true}]),status:'shipped',returns:[]}],{excludeFees:true});assert.equal(goods.revenue,100);assert.equal(goods.qty,2);assert.equal(goods.rows.length,1);assert.deepEqual(r.rows.filter(i=>!i.extraFee).map(i=>i.id),['p1']);
+});
+
+
+test('出攤日期即時重算全勤，月份人員自由切換保留草稿，失敗可重試且不覆蓋未編輯日期',async()=>{
+ const ids=new Map(),requests=[],element=()=>({value:'',checked:false,innerHTML:'',textContent:'',children:[],disabled:false,addEventListener(t,f){this['on'+t]=f;},append(c){this.children.push(c);}});
+ globalThis.document={getElementById(id){if(!ids.has(id))ids.set(id,element());return ids.get(id);},createElement:element,addEventListener(){}};
+ const key=JSON.stringify(['甲','']),otherKey=JSON.stringify(['乙','']),days=Object.fromEntries(attendanceCalendar('2026-10').map((date,i)=>[date,i%7<5?'work':'rest']));let record={key,person:{name:'甲',phone:''},days,revision:4},fail=false;
+ const initial={settings,revision:1,attendance:[record]},orders=[{...order('a','2026-10-01T01:00:00Z',[item('a',1,250)]),phone:''},{...order('b','2026-10-01T01:00:00Z',[item('b',1,250)]),name:'乙',phone:''}];
+ try{const {initBonus}=await import('../assets/bonus-ui.js');const ui=initBonus({api:async(path,method,body)=>{requests.push(body);if(fail)throw Error('模擬連線失敗');assert.equal(body.revision,record.revision);const next={...record.days};for(const [date,status]of Object.entries(body.days))if(status===null)delete next[date];else next[date]=status;record={...record,days:next,revision:record.revision+1};return record;},run:fn=>fn(),toast:()=>{},csv:()=>{}});
+ ids.get('bonusMonth').value='2026-10';ui.update(orders,[],initial);ids.get('bonusAttendancePerson').value=key;ids.get('bonusAttendancePerson').onchange();assert.match(ids.get('bonusAttendanceStatus').textContent,/22 \/ 22/);assert.match(ids.get('bonusAttendanceStatus').textContent,/NT\$ 2,000/);
+ const click=date=>ids.get('bonusCalendar').onclick({target:{closest:()=>({dataset:{attendanceDate:date}})}});
+ click('2026-10-01');assert.equal(ids.get('bonusMonth').disabled,false);assert.equal(ids.get('bonusAttendancePerson').disabled,false);assert.match(ids.get('bonusPeople').innerHTML,/21 天/);assert.match(ids.get('bonusPeople').innerHTML,/未儲存預覽/);
+ ids.get('bonusAttendancePerson').value=otherKey;ids.get('bonusAttendancePerson').onchange();assert.equal(ids.get('saveBonusAttendance').disabled,true);ids.get('bonusAttendancePerson').value=key;ids.get('bonusAttendancePerson').onchange();assert.match(ids.get('bonusAttendanceStatus').textContent,/21 \/ 22/);
+ ids.get('bonusMonth').value='2026-11';ids.get('bonusMonth').onchange();click('2026-11-02');ui.update(orders,[],initial);assert.match(ids.get('bonusAttendanceStatus').textContent,/尚未儲存/);
+ fail=true;await assert.rejects(ids.get('saveBonusAttendance').onclick(),/連線失敗/);assert.equal(ids.get('saveBonusAttendance').disabled,false);assert.match(ids.get('bonusError').textContent,/連線失敗/);
+ fail=false;await ids.get('saveBonusAttendance').onclick();assert.deepEqual(requests.at(-1).days,{'2026-10-01':'rest','2026-11-02':'work'});assert.equal(record.days['2026-10-02'],'work');assert.equal(ids.get('saveBonusAttendance').disabled,true);assert(!ids.get('bonusAttendanceStatus').textContent.includes('尚未儲存'));ui.update(orders,[],initial);assert.equal(ids.get('saveBonusAttendance').disabled,true);
+ ids.get('bonusMonth').value='2026-10';ids.get('bonusMonth').onchange();assert.match(ids.get('bonusPeople').innerHTML,/21 天/);assert(!ids.get('bonusPeople').innerHTML.includes('未儲存預覽'));
+ }finally{delete globalThis.document;}
 });
