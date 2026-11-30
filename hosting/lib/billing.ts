@@ -57,6 +57,13 @@ export async function billingAction(db:D1Database,path:string,method:string,b:an
   if(typeof b.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(b.date)||Number.isNaN(Date.parse(b.date))||new Date(b.date+'T00:00:00Z').toISOString().slice(0,10)!==b.date)fail(400,'請選擇有效退貨日期');
   bill={id,invoiceId:original.id,lineIndex:b.lineIndex,person:original.person,name:line.name,unit:line.unit,unitPriceCents:line.unitPriceCents,qty:b.qty,amountCents:Math.round((returned+b.qty)*line.unitPriceCents)-Math.round(returned*line.unitPriceCents),date:b.date,createdAt:new Date().toISOString()};
   statements.push(db.prepare('INSERT INTO billing_manual_returns(id,body) VALUES(?,?)').bind(id,JSON.stringify(bill)));
+ }else if(path==='/api/admin/billing/order-payment'){
+  const order=orders.find(o=>o.id===b.orderId&&o.channel==='order')??fail(404,'找不到批發訂單');if(order.deletedAt||order.status==='cancelled')fail(409,'已刪除或取消的訂單不能標記收款');
+  if(b.orderRevision!==order.revision)fail(409,'訂單已更新，請重新整理後核對');if(!['confirm','clear'].includes(b.paymentAction))fail(400,'收款操作錯誤');
+  const linked=data.bills.find(i=>i.orders.some((o:any)=>o.id===order.id));if(linked)fail(409,'此訂單已建立結帳單，請從結帳單核對及標記收款');
+  const updated={...order};if(b.paymentAction==='confirm'){if(updated.paymentConfirmedAt)fail(409,'這筆訂單已記錄先收款');updated.paymentConfirmedAt=new Date().toISOString();}else{if(!updated.paymentConfirmedAt)fail(409,'這筆訂單尚未記錄先收款');delete updated.paymentConfirmedAt;}
+  statements.push(db.prepare('UPDATE order_records SET body=?,revision=revision+1 WHERE id=? AND revision=?').bind(JSON.stringify(updated),order.id,order.revision),db.prepare('INSERT INTO mutation_guards(id,ok) VALUES(?,changes())').bind(guard+'-order-payment'));
+  bill={...updated,revision:order.revision+1};
  }else if(path==='/api/admin/billing/paid'){
   bill=data.bills.find(i=>i.id===b.invoiceId)??fail(404,'找不到結帳單');if(bill.deletedAt)fail(409,'請先還原結帳紀錄');if(bill.paidAt)fail(409,'此結帳單已收款');bill={...bill,paidAt:new Date().toISOString()};
   statements.push(db.prepare('UPDATE billing_invoices SET body=? WHERE id=?').bind(JSON.stringify(bill),bill.id));

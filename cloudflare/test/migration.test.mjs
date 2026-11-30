@@ -195,13 +195,19 @@ test('員工帳款摘要有登入與月份檢查，電費標記收款後才扣�
 });
 
 
-test('管理員可未出貨先標記付款及更正，不改庫存金額出貨或結帳',async()=>{
- const o={id:'direct-payment',name:'先付款測試',phone:'',orderedBy:'staff@example.test',channel:'order',createdAt:'2026-11-30T00:00:00Z',status:'new',total:100,items:[{id:'p1',qty:1,price:100}],returns:[],revision:1};sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(o.id,'request-direct-payment',JSON.stringify(o),1);const path='admin/orders/'+o.id;
- assert.equal((await request('staff/orders/'+o.id,{action:'confirmPayment',revision:1},staffToken)).status,403);
+test('收款僅能由批發結帳操作，待出貨也可記錄先收款，版本衝突會阻擋',async()=>{
+ const o={id:'direct-payment',name:'先付款測試',phone:'',orderedBy:'staff@example.test',channel:'order',createdAt:'2026-11-30T00:00:00Z',status:'new',total:100,items:[{id:'p1',qty:1,price:100}],returns:[],revision:1};sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(o.id,'request-direct-payment',JSON.stringify(o),1);
+ assert.equal((await request('staff/orders/'+o.id,{action:'confirmPayment',revision:1},staffToken)).status,403);assert.equal((await request('admin/orders/'+o.id,{action:'confirmPayment',revision:1})).status,403);
+ const post=async(body,auth=token)=>handleBackstage(new Request('https://api.example.test/api/admin/billing/order-payment',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(body)}),db,config),revision=sql.prepare("SELECT revision FROM billing_state WHERE id='main'").get().revision;
+ const payload={requestId:crypto.randomUUID(),revision,orderId:o.id,orderRevision:1,paymentAction:'confirm'};assert.equal((await post(payload,staffToken)).status,401);
  const beforeStock=sql.prepare('SELECT stock FROM inventory').get().stock,beforeBills=sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n;
- const paid=await request(path,{action:'confirmPayment',revision:1});assert.equal(paid.status,200);assert(paid.body.paymentConfirmedAt);assert.equal(paid.body.status,'new');assert.equal(paid.body.total,100);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,beforeStock);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n,beforeBills);
- const mine=await handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config);assert.equal((await mine.json()).find(row=>row.id===o.id).paymentStatus,'paid');assert.equal((await request(path,{action:'confirmPayment',revision:1})).status,409);
- const cleared=await request(path,{action:'clearPayment',revision:2});assert.equal(cleared.status,200);assert.equal(cleared.body.paymentConfirmedAt,undefined);assert.equal(cleared.body.status,'new');
+ const response=await post(payload);assert.equal(response.status,200);const paid=await response.json();assert(paid.paymentConfirmedAt);assert.equal(paid.status,'new');assert.equal(paid.total,100);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,beforeStock);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n,beforeBills);
+ const mine=await handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config);assert.equal((await mine.json()).find(row=>row.id===o.id).paymentStatus,'paid');assert.equal((await post(payload)).status,409);
+ const clear=await post({...payload,requestId:crypto.randomUUID(),revision:revision+1,orderRevision:2,paymentAction:'clear'});assert.equal(clear.status,200);assert.equal((await clear.json()).paymentConfirmedAt,undefined);
+ const locked={id:'linked-checkout',person:{name:o.name,phone:''},date:'2026-11-30',orders:[{id:o.id}],lines:[],manualItems:[],credits:[],paidAt:null};sql.prepare('INSERT INTO billing_invoices VALUES(?,?)').run(locked.id,JSON.stringify(locked));sql.prepare('INSERT INTO billing_claims VALUES(?,?)').run(o.id,locked.id);
+ assert.equal((await post({...payload,requestId:crypto.randomUUID(),revision:revision+2,orderRevision:3})).status,409);
+ const receive=await handleBackstage(new Request('https://api.example.test/api/admin/billing/paid',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({invoiceId:locked.id,revision:revision+2,requestId:crypto.randomUUID()})}),db,config);assert.equal(receive.status,200);
+ const after=await handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config);assert.equal((await after.json()).find(row=>row.id===o.id).paymentStatus,'paid');
 });
 
 test('第二個租金選填，兩個位子獨立保存與計價，不允許漏名稱日期或金額不符',async()=>{

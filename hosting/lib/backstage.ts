@@ -137,18 +137,13 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if((path==='/api/admin/orders'||path==='/api/staff/orders')&&method==='GET')return reply(200,await repo.orders());
   if((path.startsWith('/api/admin/orders/')||path.startsWith('/api/staff/orders/'))&&method==='PATCH'){
    const o=await repo.order(decodeURIComponent(path.split('/').at(-1)!));if(b.revision!==o.revision)fail(409,'訂單已更新，請重新整理');let restock:Item[]=[];
-   if(['confirmPayment','clearPayment'].includes(b.action)&&!admin)fail(403,'只有管理員可以修改付款標記');
+   if(['confirmPayment','clearPayment'].includes(b.action))fail(403,'收款標記只能從批發結帳操作');
    if(['delete','restoreOrder','purge','purgePreview'].includes(b.action)&&!admin)fail(403,'只有管理員可以刪除或還原訂單');
    if(b.action==='purgePreview')return reply(200,await purgePreview(db,o));
    if(b.action==='purge')return reply(200,await purgeOrder(db,o,b.revision,b.confirmPermanent,b.billingRevision));
    if(o.deletedAt&&b.action!=='restoreOrder')fail(409,'訂單已刪除，請先還原');
    if(b.action==='delete'){const now=new Date().toISOString();o.deletedArchivedAt=o.archivedAt;o.deletedAt=now;o.archivedAt=now;if(['new','picking'].includes(o.status)){o.status='cancelled';restock=o.items;}}
    else if(b.action==='restoreOrder'&&o.deletedAt){if(o.deletedArchivedAt)o.archivedAt=o.deletedArchivedAt;else delete o.archivedAt;delete o.deletedAt;delete o.deletedArchivedAt;}
-   else if(['confirmPayment','clearPayment'].includes(b.action)){
-    if(o.status==='cancelled')fail(409,'已取消訂單不可更改付款標記');
-    const invoice=await db.prepare("SELECT json_extract(i.body,'$.paidAt') AS paid_at FROM billing_claims c JOIN billing_invoices i ON i.id=c.invoice_id WHERE c.order_id=?").bind(o.id).first<any>();if(invoice?.paid_at)fail(409,'此訂單的結帳單已收款，請於結帳紀錄核對');
-    if(b.action==='confirmPayment'){if(o.paymentConfirmedAt)fail(409,'此訂單已標記付款');o.paymentConfirmedAt=new Date().toISOString();}else{if(!o.paymentConfirmedAt)fail(409,'此訂單尚未標記付款');delete o.paymentConfirmedAt;}
-   }
    else if(b.action==='pick'&&['new','picking'].includes(o.status)){
     const item=o.items.find(i=>i.id===b.itemId)??fail(400,'揀貨品項錯誤');if(b.qty===undefined&&typeof b.picked!=='boolean')fail(400,'揀貨品項錯誤');if(b.picked!==undefined&&typeof b.picked!=='boolean')fail(400,'揀貨勾選狀態錯誤');const qty=b.qty===undefined?plannedQuantity(item):number(b.qty,item.qty);item.pickQty=qty;item.picked=(b.picked??item.picked??false)&&qty>0;(o as any).pickSelectionVersion=1;o.status=o.items.some(i=>i.picked)?'picking':'new';
    }else if(b.action==='ship'&&['new','picking'].includes(o.status)){
