@@ -1,3 +1,5 @@
+import {staffAccountSummary} from '../public/staff-account-model.js';
+import {defaultBonusSettings} from '../public/bonus-model.js';
 import {bonusSettings,saveAttendance} from './bonus';
 import {shippedQuantity,plannedQuantity,selectedQuantity,normalizePicking} from '../public/fulfillment.js';
 import {validateExtraFee,requireRentAmount,requireRentalDetails,rentalItemName} from '../public/extra-fees.js';
@@ -67,6 +69,11 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   const admin=await isAdmin(request,db,config),staff=admin||await isStaff(request,db,config);
   if(path.startsWith('/api/staff/')&&!staff)fail(401,'請使用白名單 Google 帳號登入員工系統');
   if(path==='/api/staff/profile'&&method==='GET'){const email=await staffEmail(request,db);const profile=await db.prepare('SELECT name FROM staff_profiles WHERE email=?').bind(email).first<any>();const previous=profile?null:await db.prepare("SELECT json_extract(body,'$.name') AS name FROM order_records WHERE json_extract(body,'$.orderedBy')=? AND json_extract(body,'$.deletedAt') IS NULL ORDER BY rowid DESC LIMIT 1").bind(email).first<any>();return reply(200,{name:profile?.name||previous?.name||''});}
+  if(path==='/api/staff/account-summary'&&method==='GET'){
+   const email=await staffEmail(request,db),month=url.searchParams.get('month')||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}).slice(0,7);
+   const [orders,billing,rule]=await Promise.all([createRepository(db).orders(),billingData(db),db.prepare("SELECT body FROM bonus_settings WHERE id='main'").first<any>()]);
+   return reply(200,staffAccountSummary(email,orders,billing.bills,rule?JSON.parse(rule.body):defaultBonusSettings(),month,members.map(m=>m.email)));
+  }
   if(path==='/api/staff/my-orders'&&method==='GET'){
    const email=await staffEmail(request,db),rows=await db.prepare(`SELECT o.body,o.revision,json_extract(i.body,'$.paidAt') AS paid_at
     FROM order_records o LEFT JOIN billing_claims c ON c.order_id=o.id LEFT JOIN billing_invoices i ON i.id=c.invoice_id
@@ -96,7 +103,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/logout'&&method==='POST'){await revoke(request,db);return reply(200,{ok:true});}
   if(path==='/api/products'&&method==='GET'){const key=url.searchParams.get('channel')==='order'?'orderVisible':'customerVisible';return reply(200,(await repo.products()).filter(p=>p[key]).map(({orderPrice,orderUnit,customerUnit,...p})=>({...p,price:key==='orderVisible'?orderPrice:p.price,unit:key==='orderVisible'?orderUnit:customerUnit})));}
   if(path==='/api/admin/catalog'&&method==='GET')return reply(200,await repo.layout());
-  if(path==='/api/admin/billing'||path.startsWith('/api/admin/billing/'))return reply(200,await billingAction(db,path,method,b,await repo.orders(),await repo.products(true)));
+  if(path==='/api/admin/billing'||path.startsWith('/api/admin/billing/'))return reply(200,await billingAction(db,path,method,b,await repo.orders(),await repo.products(true),members.map(m=>m.email)));
   if(path.startsWith('/api/admin/catalog/')&&method==='POST'){
    const current=await repo.layout();if(b.revision!==current.revision)fail(409,'商品目錄已更新，請重新整理');
    if(path==='/api/admin/catalog/reorder'){

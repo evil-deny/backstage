@@ -1,0 +1,24 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {staffAccountSummary,billAccountEmails} from '../hosting/public/staff-account-model.js';
+import {defaultBonusSettings} from '../assets/bonus-model.js';
+const email='staff@example.test',settings=defaultBonusSettings();
+const order=(id,extra={})=>({id,name:'甲',phone:'',orderedBy:email,channel:'order',createdAt:'2026-11-02T00:00:00Z',status:'shipped',total:180000,items:[{id:'p1',qty:1,shippedQty:1,price:180000,category:'公司庫存'}],returns:[],...extra});
+const bill=(id,extra={})=>({id,person:{name:'甲',phone:''},date:'2026-11-02',createdAt:'2026-11-03T00:00:00Z',orders:[{id:'own'}],lines:[],utilitiesCents:500000,paidAt:null,...extra});
+test('已開電費不算已繳；收款後依月份扣掉一萬元，補貨獎金排除費用',()=>{
+ const own=order('own',{items:[{id:'p1',qty:1,price:180000,shippedQty:1,category:'公司庫存'},{id:'fee-rent',qty:1,price:2500,category:'額外費用'}]}),b=bill('b');
+ let s=staffAccountSummary(email,[own],[b],settings,'2026-11');assert.equal(s.unpaidCount,1);assert.equal(s.bonus.amountCents,18000000);assert.equal(s.bonus.awardCents,200000);assert.equal(s.bonus.remainingCents,12000000);assert.equal(s.electricity.remainingCents,1000000);assert.equal(s.electricity.pendingCents,500000);
+ s=staffAccountSummary(email,[own],[{...b,paidAt:'2026-12-01'}],settings,'2026-11');assert.equal(s.unpaidCount,0);assert.equal(s.electricity.paidCents,500000);assert.equal(s.electricity.remainingCents,500000);assert.equal(s.electricity.unbilledCents,500000);
+ assert.equal(staffAccountSummary(email,[own],[{...b,paidAt:'2026-12-01'}],settings,'2026-12').electricity.paidCents,0);
+});
+test('僅統計本人，取消刪除排除、未出貨不催繳，獨立電費單按帳號歸屬',()=>{
+ const orders=[order('own'),order('other',{orderedBy:'other@example.test',name:'乙'}),order('cancel',{status:'cancelled'}),order('deleted',{deletedAt:'today'}),order('new',{status:'new'})];
+ const bills=[bill('other',{orders:[{id:'other'}],person:{name:'乙',phone:''},paidAt:'now',utilitiesCents:900000}),bill('solo',{orders:[],accountEmails:[email],paidAt:'now',utilitiesCents:200000}),bill('ambiguous',{orders:[],accountEmails:[],paidAt:'now',utilitiesCents:999000})];
+ const s=staffAccountSummary(email,orders,bills,settings,'2026-11');assert.equal(s.unpaidCount,1);assert.equal(s.pendingCount,1);assert.equal(s.bonus.amountCents,36000000);assert.equal(s.electricity.paidCents,200000);assert.equal(s.electricity.remainingCents,800000);
+ assert.deepEqual(billAccountEmails(bill('legacy',{orders:[]}),orders),[email]);assert.deepEqual(billAccountEmails(bill('legacy',{orders:[]}),[...orders,order('same-name',{orderedBy:'another@example.test'})]),[]);assert.deepEqual(billAccountEmails(bill('legacy',{orders:[]}),[...orders,order('admin-help',{orderedBy:'admin@example.test'})],[email]),[email]);
+ assert.throws(()=>staffAccountSummary(email,orders,bills,settings,'2026-13'));
+});
+test('歷史已收款封存仍計入，舊電費品項計入、超繳不顯示負數，時價另標示',()=>{
+ const b=bill('paid',{paidAt:'now',deletedAt:'hidden',utilitiesCents:900000,lines:[{id:'fee-electricity',grossCents:200000}]});
+ const s=staffAccountSummary(email,[order('own',{items:[{id:'market',qty:1,price:0,market:true,shippedQty:1}]})],[b],settings,'2026-11');assert.equal(s.bonus.unpricedCount,1);assert.equal(s.electricity.remainingCents,0);assert.equal(s.electricity.overpaidCents,100000);
+});

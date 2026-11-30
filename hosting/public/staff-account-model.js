@@ -1,0 +1,23 @@
+import {bonusSummary,awardProgress,defaultBonusSettings} from './bonus-model.js';
+import {personKey,billingDay} from './billing-model.js';
+import {shippedQuantity} from './fulfillment.js';
+export function billAccountEmails(bill,orders,memberEmails=[]){
+ const ids=new Set((bill.orders||[]).map(o=>o.id)),linked=orders.filter(o=>ids.has(o.id)&&o.orderedBy).map(o=>o.orderedBy);
+ if(linked.length)return [...new Set(linked)];
+ const owners=[...new Set(orders.filter(o=>o.channel==='order'&&o.orderedBy&&personKey(o)===personKey(bill.person)&&bill.createdAt&&o.createdAt<=bill.createdAt).map(o=>o.orderedBy))];
+ const members=owners.filter(email=>memberEmails.includes(email));return members.length===1?members:owners.length===1?owners:[];
+}
+export function staffAccountSummary(email,orders,bills,settings=defaultBonusSettings(),month,memberEmails=[]){
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000)throw Object.assign(Error('請選擇有效月份'),{status:400});
+ const first=new Date(month+'-01T00:00:00Z'),last=new Date(first);last.setUTCMonth(last.getUTCMonth()+1);last.setUTCDate(0);
+ const own=orders.filter(o=>o.channel==='order'&&o.orderedBy===email&&!o.deletedAt),ownIds=new Set(own.map(o=>o.id));
+ const related=bills.filter(b=>Array.isArray(b.accountEmails)?b.accountEmails.includes(email):(b.orders||[]).some(o=>ownIds.has(o.id))||billAccountEmails(b,orders,memberEmails).includes(email));
+ const paidIds=new Set(related.filter(b=>b.paidAt).flatMap(b=>(b.orders||[]).map(o=>o.id)));
+ const unpaid=own.filter(o=>['shipped','returned'].includes(o.status)&&!paidIds.has(o.id)&&(o.total-(o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0)>0||o.items.some(i=>i.market&&shippedQuantity(i)>0)));
+ const bonus=bonusSummary(own,related,{...settings,includeFees:false},{from:month+'-01',to:last.toISOString().slice(0,10)});
+ const electricity=b=>Math.max(0,b.utilitiesCents||0)+(b.lines||[]).filter(i=>i.id==='fee-electricity'||['電費','廠電費'].includes(i.name)).reduce((s,i)=>s+i.grossCents,0);
+ const monthBills=related.filter(b=>b.date?.slice(0,7)===month),billedCents=monthBills.reduce((s,b)=>s+electricity(b),0),paidCents=monthBills.filter(b=>b.paidAt).reduce((s,b)=>s+electricity(b),0),targetCents=1000000;
+ return {month,unpaidCount:unpaid.length,monthUnpaidCount:unpaid.filter(o=>billingDay(o.createdAt).startsWith(month)).length,pendingCount:own.filter(o=>['new','picking'].includes(o.status)).length,
+ bonus:{amountCents:bonus.amountCents,unpricedCount:bonus.unpricedCount,...awardProgress(bonus.amountCents,settings),tiers:settings.tiers,mode:settings.mode},
+ electricity:{targetCents,billedCents,paidCents,pendingCents:billedCents-paidCents,remainingCents:Math.max(0,targetCents-paidCents),unbilledCents:Math.max(0,targetCents-billedCents),overpaidCents:Math.max(0,paidCents-targetCents)}};
+}

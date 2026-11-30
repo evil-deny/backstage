@@ -1,3 +1,4 @@
+import {billAccountEmails} from '../public/staff-account-model.js';
 import {buildBill,personKey} from '../public/billing-model.js';
 const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
 export async function billingData(db:D1Database){
@@ -6,7 +7,7 @@ export async function billingData(db:D1Database){
  const people=result[3].results.map((r:any)=>JSON.parse(r.body));
  return {revision:Number((result[0].results[0] as any)?.revision??0),bills:result[1].results.map((r:any)=>JSON.parse(r.body)),manualReturns:result[2].results.map((r:any)=>JSON.parse(r.body)),deletedPeople:people.filter((p:any)=>!p.purgedAt),removedPersonKeys:people.filter((p:any)=>p.purgedAt).map((p:any)=>p.key)};
 }
-export async function billingAction(db:D1Database,path:string,method:string,b:any,orders:any[],products:any[]){
+export async function billingAction(db:D1Database,path:string,method:string,b:any,orders:any[],products:any[],memberEmails:string[]=[]){
  const data=await billingData(db);
  if(method==='GET'&&path==='/api/admin/billing')return data;
  if(method!=='POST')fail(405,'不支援的結帳操作');
@@ -20,7 +21,7 @@ export async function billingAction(db:D1Database,path:string,method:string,b:an
   if(data.bills.some(i=>i.id===id))fail(409,'此結帳單已建立，請重新整理查看');
   const current=orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(b.person)).map(o=>({id:o.id,revision:o.revision})).sort((a,b)=>a.id.localeCompare(b.id));
   if(!Array.isArray(b.orderRevisions)||b.orderRevisions.some((o:any)=>!o||typeof o.id!=='string'||!Number.isSafeInteger(o.revision))||JSON.stringify([...b.orderRevisions].sort((a,b)=>String(a.id).localeCompare(String(b.id))))!==JSON.stringify(current))fail(409,'這位批發人的訂單或退貨已更新，請重新整理再確認金額');
-  bill={...buildBill(b,orders,products,data.bills,data.manualReturns),id,createdAt:new Date().toISOString(),paidAt:null};
+  bill={...buildBill(b,orders,products,data.bills,data.manualReturns),id,createdAt:new Date().toISOString(),paidAt:null};bill.accountEmails=billAccountEmails(bill,orders,memberEmails);
   // Check every relevant order snapshot: returns and shipping can race with checkout.
   for(const o of orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(bill.person))){
    statements.push(db.prepare('INSERT INTO mutation_guards(id,ok) SELECT ?,COUNT(*) FROM order_records WHERE id=? AND revision=?').bind(guard+o.id,o.id,o.revision));

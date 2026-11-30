@@ -92,3 +92,6 @@ npx wrangler d1 export DB --remote --output /private/fuyuan.sql
 
 
 `0011_bonus_settings.sql` 新增 `bonus_settings` 及 `bonus_attendance`，預設每月商品叫貨額的四級累加獎金。`/api/admin/bonus-settings` 支援管理員讀取／設定；`/api/admin/bonus-attendance` 使用版本檢查保存逐日出攤／休息，拒絕未來日期。週一至週日每週休息最多兩天且當月出攤至少 22 天，資料完整才計全勤 2,000 元。兩表納入第 3 版備份，舊版還原會建立空表。部署前先套用本 migration。
+
+
+員工月摘要 API `/api/staff/account-summary` 計算本人未繳款訂單、補貨獎金與月繳電費。使用既有 orders／billing／bonus_settings，無 migration。後台建立結帳單時將可對應帳號存入 JSON `accountEmails`；電費以結帳單日期的月份計算，實際收款後才抵扣 1,000,000 分的月應繳額。

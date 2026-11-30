@@ -282,6 +282,7 @@
 
 .receipt-quantity{white-space:nowrap}.receipt-qty-number{font-weight:850;color:#0f766e;font-size:1.25em;font-variant-numeric:tabular-nums;print-color-adjust:exact;-webkit-print-color-adjust:exact}.receipt-qty-unit{font-weight:400;color:#475569;font-size:.95em}
 .history-receipt .receipt-number .badge,.history-receipt .receipt-number .payment-status{box-sizing:border-box;display:inline-flex;justify-content:center;align-items:center;min-width:74px;min-height:40px;height:40px;padding:6px 12px;border:1px solid transparent;border-radius:999px;font-size:16px;font-weight:800;line-height:24px;white-space:nowrap}.history-receipt .receipt-number .payment-status.is-paid{border-color:#a4d8b6}.history-receipt .receipt-number .payment-status.is-unpaid{border-color:#f0ce87}
+.partner-history-toolbar{display:flex;justify-content:center;align-items:end;flex-wrap:wrap;gap:14px;margin:18px 0}.partner-history-toolbar label{display:grid;gap:6px;font-size:16px;font-weight:700}.partner-history-toolbar input{font-size:18px;min-height:46px}.partner-history-toolbar #refreshMyOrders{margin:0}.partner-account-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:18px}.partner-account-card{background:white;border:1px solid #d5e4dc;border-radius:12px;padding:18px;min-width:0}.partner-account-card h3{font-size:19px;margin:0 0 12px;color:#164e3d}.partner-account-card p{font-size:15px;line-height:1.7;margin:10px 0}.partner-account-card .account-main{display:block;font-size:24px;color:#0f766e;overflow-wrap:anywhere}.partner-account-card .unpaid{color:#a54e10}.partner-account-card .paid{color:#146534}.partner-account-card .account-note{font-size:14px;color:#52675c}.partner-account-card progress{width:100%;height:12px;accent-color:#0f766e}.account-tiers{display:grid;gap:6px;font-size:14px;color:#63736c}.account-tiers .achieved{color:#12602d;font-weight:700}.partner-account-card dl{margin:14px 0;font-size:15px}.partner-account-card dl div{display:flex;justify-content:space-between;gap:10px;margin:8px 0}.partner-account-card dd{margin:0;font-weight:700;white-space:nowrap}.history-share-note{font-size:15px;color:#536b5e;line-height:1.7;padding:14px;background:#eaf3ed;border-radius:10px}.history-share-button{justify-self:center;min-height:46px;min-width:160px;font-size:18px}@media(max-width:700px){.partner-account-summary{grid-template-columns:1fr}.partner-account-card .account-main{font-size:28px}}
 </style>
 </head>
 <body>
@@ -297,7 +298,7 @@
       <button class="main-tab" data-main-view="returnPage">退貨</button>
     </div>
 
-<section class="main-view" id="myOrdersPage"><h2>我的訂單明細</h2><button id="refreshMyOrders">更新我的訂單</button><div id="myOrdersList"></div></section>
+<section class="main-view" id="myOrdersPage"><h2>我的訂單明細</h2><div class="partner-history-toolbar"><label>明細／統計月份<input id="myOrdersMonth" type="month" aria-label="明細與統計月份"></label><button id="refreshMyOrders">更新我的訂單</button></div><div id="myAccountSummary" class="partner-account-summary" aria-live="polite"></div><p class="history-share-note">漏分享可隨時再按「分享圖片」，不會重新送單。圖片為原訂購內容；實際出貨、退貨、收款與應繳金額請以系統及結帳單為準。</p><div id="myOrdersList"></div></section>
     <div class="order-sync"><span id="orderSyncStatus" role="status">訂單每 15 秒同步</span></div>
     <section class="main-view active" id="orderPage">
       <section class="search-row staff-catalog-nav" aria-label="選購商品">
@@ -337,6 +338,7 @@
 
   <script src="/cloud-sync.js" data-staff-session="true"></script>
   <script type="module">
+    import {accountSummaryMarkup,orderMonth} from "./assets/partner-account-ui.js?v=20261130";
     import {EXTRA_FEES,isExtraFee,extraFeeItems,requireRentAmount,requireRentalDetails,rentalItemName,RENT_LOCATIONS,defaultRentalDate} from "./assets/extra-fees.js?v=rental-tomorrow-20261129";
     import {receiptShareGroups,receiptSections,formatOrderTime} from "./assets/receipt-share.js?v=weekday-20261129";
     import {shippedQuantity,plannedQuantity} from "./assets/fulfillment.js?v=pick-separate-20261130";
@@ -621,7 +623,7 @@
       lines.forEach((part,index)=>ctx.fillText(part,x,y+index*lineHeight));
       return lines.length*lineHeight;
     }
-    function drawShareCanvas(items=pendingOrder.items,title="福緣訂單明細"){
+    function drawShareCanvas(items=pendingOrder.items,title="福緣訂單明細",receiptOrder=pendingOrder){
       const rows=receiptSections(items,id=>product(id)?.category).flatMap(section=>[{kind:'category',name:section.category},...section.entries.map(({item})=>({
         name:itemName(item),
         price:money(itemPrice(item)),
@@ -636,7 +638,7 @@
       const probe=document.createElement("canvas").getContext("2d");
       probe.font='26px "Microsoft JhengHei", sans-serif';
       const rowHeights=rows.map(row=>row.kind==='category'?44:Math.max(50,canvasTextLines(probe,row.name,nameWidth).length*lineHeight+18));
-      const tableTop=pendingOrder.note?214:180;
+      const tableTop=receiptOrder.note?214:180;
       const tableHeaderHeight=48;
       const totalGap=18;
       const totalHeight=64;
@@ -655,9 +657,9 @@
       ctx.fillText(title,width/2,28);
       ctx.textAlign="left";
       ctx.font='26px "Microsoft JhengHei", sans-serif';
-      ctx.fillText(`大名：${pendingOrder.name}`,padding,94);
-      ctx.fillText(`開單時間：${pendingOrder.createdAt}`,padding,132);
-      if(pendingOrder.note) ctx.fillText(`備註：${pendingOrder.note}`,padding,170);
+      ctx.fillText(`大名：${receiptOrder.name}`,padding,94);
+      ctx.fillText(`開單時間：${receiptOrder.createdAt}`,padding,132);
+      if(receiptOrder.note) ctx.fillText(`備註：${receiptOrder.note}`,padding,170);
       const cols=[padding,padding+460,padding+600,padding+760,width-padding];
       ctx.strokeStyle="#333333";
       ctx.lineWidth=2;
@@ -949,14 +951,29 @@
     function confirmCloud(message){
       return new Promise(resolve=>{const dialog=document.createElement('dialog');dialog.style.cssText='max-width:560px;width:90%;border:1px solid #cbd5e1;border-radius:14px;padding:26px;color:#1f2937;font:20px/1.7 sans-serif';const heading=document.createElement('h2');heading.textContent='確認訂單操作';const messageNode=document.createElement('p');messageNode.textContent=message;const cancel=document.createElement('button');cancel.textContent='返回';cancel.className='secondary';const ok=document.createElement('button');ok.textContent='確認';ok.className='primary';const actions=document.createElement('div');actions.className='actions';actions.append(cancel,ok);dialog.append(heading,messageNode,actions);document.body.append(dialog);let answer=false;cancel.onclick=()=>dialog.close();ok.onclick=()=>{answer=true;dialog.close();};dialog.onclose=()=>{dialog.remove();resolve(answer);};dialog.showModal();});
     }
-    let myOrdersLoading=false;
+    let myOrdersLoading=false,myOrdersReloadRequested=false,savedOrdersById=new Map();
     async function loadMyOrders({silent=false}={}){
-      if(myOrdersLoading)return;myOrdersLoading=true;
+      if(shareSavedOrder.busy)return;if(myOrdersLoading){myOrdersReloadRequested=true;return;}myOrdersLoading=true;const month=document.getElementById('myOrdersMonth').value;
       const target=document.getElementById('myOrdersList');if(!silent)target.textContent='正在載入…';
-      try{const orders=await FuyuanCloud.request('/staff/my-orders'),labels={new:'待出貨',picking:'揀貨中',shipped:'已出貨',returned:'有退貨',cancelled:'已取消'};
-      target.innerHTML=orders.map(o=>`<article class="history-receipt"><header><h3>福緣訂單明細</h3><div class="receipt-number"><strong>${attrText(orderLabel(o.id))}</strong><span class="badge">${attrText(labels[o.status]||o.status)}</span><span class="payment-status ${o.paymentStatus==='paid'?'is-paid':'is-unpaid'}">${o.paymentStatus==='paid'?'已收款':'未收款'}</span></div></header><div class="receipt-info"><div><strong>訂購人</strong>${attrText(o.name)}</div><div><strong>開單時間</strong>${attrText(formatOrderTime(o.createdAt))}</div></div><table><thead><tr><th>品項</th><th>單價</th><th>數量</th><th>小計</th></tr></thead><tbody>${receiptSections(o.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item:i})=>{const returned=(o.returns||[]).filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);return `<tr><td><strong>${attrText(i.name)}</strong>${['shipped','returned'].includes(o.status)&&shippedQuantity(i)<i.qty?`<small>實出 ${shippedQuantity(i)} / ${attrText(i.unit||'件')}</small>`:''}${returned?`<small>退貨 ${returned} / ${attrText(i.unit||'件')}</small>`:''}</td><td>${i.market?'時價':money(i.price)}</td><td class="receipt-quantity"><span class="receipt-qty-number">${i.qty}</span><span class="receipt-qty-unit"> / ${attrText(i.unit||'件')}</span></td><td>${i.market?'時價':money(i.price*(['shipped','returned'].includes(o.status)?shippedQuantity(i):i.qty))}</td></tr>`}).join('')).join('')}</tbody></table><footer><div><span>訂單金額</span><strong>${money(o.total)}${o.market?'＋時價':''}</strong></div><div><span>退貨金額</span><span>${money((o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0))}</span></div></footer>${o.note?`<p class="receipt-note"><strong>備註：</strong>${attrText(o.note)}</p>`:''}</article>`).join('')||'<div class="empty">目前沒有訂單。</div>';
-      }catch(e){if(!silent)target.textContent=e.message;else FuyuanCloud.notice(e.message);}finally{myOrdersLoading=false;}
+      try{if(!/^\d{4}-\d{2}$/.test(month))throw Error('請選擇有效月份。');const [orders,summary]=await Promise.all([FuyuanCloud.request('/staff/my-orders'),FuyuanCloud.request('/staff/account-summary?month='+encodeURIComponent(month))]);if(month!==document.getElementById('myOrdersMonth').value)return;savedOrdersById=new Map(orders.map(o=>[o.id,o]));document.getElementById('myAccountSummary').innerHTML=accountSummaryMarkup(summary);const labels={new:'待出貨',picking:'揀貨中',shipped:'已出貨',returned:'有退貨',cancelled:'已取消'};
+      target.innerHTML=orders.filter(o=>orderMonth(o.createdAt)===month).map(o=>`<article class="history-receipt"><header><h3>福緣訂單明細</h3><div class="receipt-number"><strong>${attrText(orderLabel(o.id))}</strong><span class="badge">${attrText(labels[o.status]||o.status)}</span><span class="payment-status ${o.paymentStatus==='paid'?'is-paid':'is-unpaid'}">${o.paymentStatus==='paid'?'已收款':'未收款'}</span></div></header><div class="receipt-info"><div><strong>訂購人</strong>${attrText(o.name)}</div><div><strong>開單時間</strong>${attrText(formatOrderTime(o.createdAt))}</div></div><table><thead><tr><th>品項</th><th>單價</th><th>數量</th><th>小計</th></tr></thead><tbody>${receiptSections(o.items,id=>product(id)?.category).map(section=>`<tr class="receipt-category"><td colspan="4">${attrText(section.category)}</td></tr>`+section.entries.map(({item:i})=>{const returned=(o.returns||[]).filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);return `<tr><td><strong>${attrText(i.name)}</strong>${['shipped','returned'].includes(o.status)&&shippedQuantity(i)<i.qty?`<small>實出 ${shippedQuantity(i)} / ${attrText(i.unit||'件')}</small>`:''}${returned?`<small>退貨 ${returned} / ${attrText(i.unit||'件')}</small>`:''}</td><td>${i.market?'時價':money(i.price)}</td><td class="receipt-quantity"><span class="receipt-qty-number">${i.qty}</span><span class="receipt-qty-unit"> / ${attrText(i.unit||'件')}</span></td><td>${i.market?'時價':money(i.price*(['shipped','returned'].includes(o.status)?shippedQuantity(i):i.qty))}</td></tr>`}).join('')).join('')}</tbody></table><footer><div><span>訂單金額</span><strong>${money(o.total)}${o.market?'＋時價':''}</strong></div><div><span>退貨金額</span><span>${money((o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0))}</span></div><button type="button" class="primary history-share-button" data-share-saved-order="${attrText(o.id)}">分享圖片</button></footer>${o.note?`<p class="receipt-note"><strong>備註：</strong>${attrText(o.note)}</p>`:''}</article>`).join('')||'<div class="empty">這個月份沒有訂單，可切換月份查詢。</div>';
+      }catch(e){if(!silent)target.textContent=e.message;else FuyuanCloud.notice(e.message);}finally{myOrdersLoading=false;if(myOrdersReloadRequested){myOrdersReloadRequested=false;loadMyOrders({silent:true});}}
     }
+    async function shareSavedOrder(order,button){
+      if(shareSavedOrder.busy)return;shareSavedOrder.busy=true;button.disabled=true;
+      try{
+        const receipt={...order,createdAt:formatOrderTime(order.createdAt)},files=[];
+        for(const group of receiptShareGroups(order,id=>product(id)?.category)){
+          const title=order.status==='cancelled'?'已取消 · '+group.title:group.title+'（原訂購）',canvas=drawShareCanvas(group.items,title,receipt),blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+          if(!blob)throw Error('圖片產生失敗，請再試一次。');files.push(new File([blob],`${title}_${order.name}_${orderLabel(order.id)}.png`,{type:'image/png'}));
+        }
+        const download=()=>{for(const file of files){const link=document.createElement('a');link.download=file.name;link.href=URL.createObjectURL(file);link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);}};
+        if(navigator.canShare&&navigator.canShare({files})){try{await navigator.share({files,title:'福緣訂單明細',text:order.name+' 原訂購明細'});}catch(e){if(e.name==='AbortError')return;if(e.name==='NotAllowedError'||e.name==='NotSupportedError'){download();FuyuanCloud.notice('已改為下載圖片，儲存後即可傳送。');}else throw e;}}else{download();FuyuanCloud.notice('圖片已下載，可傳到 LINE。');}
+      }catch(e){FuyuanCloud.notice(e.message);}finally{shareSavedOrder.busy=false;button.disabled=false;}
+    }
+    document.getElementById('myOrdersMonth').value=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}).slice(0,7);
+    document.getElementById('myOrdersMonth').onchange=()=>loadMyOrders();
+    document.addEventListener('click',e=>{const button=e.target.closest('[data-share-saved-order]');if(!button)return;const order=savedOrdersById.get(button.dataset.shareSavedOrder);if(order)shareSavedOrder(order,button);});
     document.getElementById('refreshMyOrders').onclick=loadMyOrders;
     document.addEventListener('click',e=>{if(e.target.closest('[data-main-view="myOrdersPage"]'))loadMyOrders();});
     async function submitPendingOrder(){
