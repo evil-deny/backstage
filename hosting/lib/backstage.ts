@@ -71,8 +71,8 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/staff/profile'&&method==='GET'){const email=await staffEmail(request,db);const profile=await db.prepare('SELECT name FROM staff_profiles WHERE email=?').bind(email).first<any>();const previous=profile?null:await db.prepare("SELECT json_extract(body,'$.name') AS name FROM order_records WHERE json_extract(body,'$.orderedBy')=? AND json_extract(body,'$.deletedAt') IS NULL ORDER BY rowid DESC LIMIT 1").bind(email).first<any>();return reply(200,{name:profile?.name||previous?.name||''});}
   if(path==='/api/staff/account-summary'&&method==='GET'){
    const email=await staffEmail(request,db),month=url.searchParams.get('month')||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}).slice(0,7);
-   const [orders,billing,rule]=await Promise.all([createRepository(db).orders(),billingData(db),db.prepare("SELECT body FROM bonus_settings WHERE id='main'").first<any>()]);
-   return reply(200,staffAccountSummary(email,orders,billing.bills,rule?JSON.parse(rule.body):defaultBonusSettings(),month,members.map(m=>m.email)));
+   const [orders,billing,rule,attendance]=await Promise.all([createRepository(db).orders(),billingData(db),db.prepare("SELECT body FROM bonus_settings WHERE id='main'").first<any>(),db.prepare("SELECT body FROM bonus_attendance").all<any>()]);
+   return reply(200,staffAccountSummary(email,orders,billing.bills,rule?JSON.parse(rule.body):defaultBonusSettings(),month,members.map(m=>m.email),attendance.results.map(r=>JSON.parse(r.body))));
   }
   if(path==='/api/staff/my-orders'&&method==='GET'){
    const email=await staffEmail(request,db),rows=await db.prepare(`SELECT o.body,o.revision,json_extract(i.body,'$.paidAt') AS paid_at

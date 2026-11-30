@@ -22,3 +22,14 @@ test('歷史已收款封存仍計入，舊電費品項計入、超繳不顯示�
  const b=bill('paid',{paidAt:'now',deletedAt:'hidden',utilitiesCents:900000,lines:[{id:'fee-electricity',grossCents:200000}]});
  const s=staffAccountSummary(email,[order('own',{items:[{id:'market',qty:1,price:0,market:true,shippedQty:1}]})],[b],settings,'2026-11');assert.equal(s.bonus.unpricedCount,1);assert.equal(s.electricity.remainingCents,0);assert.equal(s.electricity.overpaidCents,100000);
 });
+
+
+test('本人全勤加上補貨獎金，跨名稱只算一次且不取其他帳號出攤資料',()=>{
+ const days=Object.fromEntries(Array.from({length:30},(_,i)=>['2026-11-'+String(i+1).padStart(2,'0'),'work'])),attendance=[{key:JSON.stringify(['甲','']),person:{name:'甲',phone:''},days},{key:JSON.stringify(['乙','']),person:{name:'乙',phone:''},days}];
+ const own=order('own'),summary=staffAccountSummary(email,[own,order('other',{name:'乙',orderedBy:'other@example.test'})],[],settings,'2026-11',[],attendance);
+ assert.equal(summary.bonus.awardCents,200000);assert.equal(summary.bonus.attendance.awardCents,200000);assert.equal(summary.bonus.totalAwardCents,400000);assert.equal(summary.bonus.attendance.workDays,30);assert.equal(summary.bonus.attendance.days,undefined);
+ assert.equal(staffAccountSummary(email,[own],[],settings,'2026-12',[],attendance).bonus.attendance.awardCents,0);
+ const duplicated=staffAccountSummary(email,[own,order('renamed',{name:'乙'})],[],settings,'2026-11',[],attendance);assert.equal(duplicated.bonus.attendance.awardCents,200000);
+ const ambiguous=staffAccountSummary(email,[own,order('same-person',{orderedBy:'other@example.test'})],[],settings,'2026-11',[],attendance);assert.equal(ambiguous.bonus.attendance.awardCents,0);
+ const missing={...days};delete missing['2026-11-01'];assert.equal(staffAccountSummary(email,[own],[],settings,'2026-11',[],[{...attendance[0],days:missing}]).bonus.attendance.awardCents,0);
+});
