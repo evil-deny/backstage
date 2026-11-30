@@ -38,13 +38,13 @@ export function bonusSummary(orders,bills,settings,{from='',to=''}={}){
 
 export function attendanceCalendar(month){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))invalid('請選擇有效月份');
- const first=new Date(month+'-01T00:00:00Z'),last=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0));
- const start=new Date(first);start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7);const end=new Date(last);end.setUTCDate(end.getUTCDate()+(7-end.getUTCDay())%7);
- const dates=[];for(const d=new Date(start);d<=end;d.setUTCDate(d.getUTCDate()+1))dates.push(d.toISOString().slice(0,10));return dates;
+ const first=new Date(month+'-01T00:00:00Z'),count=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();
+ return Array.from({length:count},(_,i)=>month+'-'+String(i+1).padStart(2,'0'));
 }
 export function attendanceProgress(month,days={}){
- const dates=attendanceCalendar(month),monthDates=dates.filter(d=>d.startsWith(month)),workDays=monthDates.filter(d=>days[d]==='work').length,missing=dates.filter(d=>!days[d]).length;
- const weeks=[];for(let i=0;i<dates.length;i+=7){const week=dates.slice(i,i+7),rest=week.filter(d=>days[d]==='rest').length;weeks.push({from:week[0],to:week[6],rest,missing:week.filter(d=>!days[d]).length,passed:week.every(d=>days[d])&&rest<=2});}
+ const dates=attendanceCalendar(month),workDays=dates.filter(d=>days[d]==='work').length,missing=dates.filter(d=>!['work','rest'].includes(days[d])).length;
+ const groups=[];for(const date of dates){if(!groups.length||new Date(date+'T00:00:00Z').getUTCDay()===1)groups.push([]);groups.at(-1).push(date);}
+ const weeks=groups.map(week=>{const rest=week.filter(d=>days[d]==='rest').length,missing=week.filter(d=>!['work','rest'].includes(days[d])).length;return {from:week[0],to:week.at(-1),rest,missing,passed:missing===0&&rest<=2};});
  const qualified=missing===0&&workDays>=22&&weeks.every(w=>w.passed);
  return {workDays,missing,weeks,qualified,awardCents:qualified?200000:0,status:missing?'待完成登記':qualified?'符合全勤':'未符合全勤'};
 }

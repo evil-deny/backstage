@@ -1,4 +1,4 @@
-import {bonusSummary,defaultBonusSettings,awardProgress,attendanceCalendar,attendanceProgress} from './bonus-model.js?v=20261129';
+import {bonusSummary,defaultBonusSettings,awardProgress,attendanceCalendar,attendanceProgress} from './bonus-model.js?v=month-only-20261130';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=c=>'NT$ '+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
 export function initBonus({api,run,toast,csv}){
@@ -52,7 +52,7 @@ export function initBonus({api,run,toast,csv}){
   if(!key){$('bonusCalendar').textContent='尚無批發人訂單';$('bonusWeeks').textContent='';$('bonusAttendanceStatus').textContent='';return;}
   const dates=attendanceCalendar(month),result=attendanceProgress(month,attendanceDraft);
   $('bonusAttendanceStatus').textContent=`當月出攤 ${result.workDays} / 22 天 · ${result.status} · 全勤獎金 ${money(result.awardCents)}${attendanceDirty?'（尚未儲存）':''}`;
-  $('bonusCalendar').innerHTML=['一','二','三','四','五','六','日'].map(w=>`<strong class="bonus-weekday">${w}</strong>`).join('')+dates.map(date=>{const state=attendanceDraft[date],label=state==='work'?'出攤':state==='rest'?'休息':'未登記';return `<button type="button" class="bonus-date ${state||'unknown'} ${date.startsWith(month)?'':'outside-month'}" data-attendance-date="${date}" ${date>today||attendanceSaving.has(key)?'disabled':''} aria-label="${date} ${label}"><b>${Number(date.slice(5,7))}/${Number(date.slice(8))}</b><span>${label}</span></button>`;}).join('');
+  $('bonusCalendar').innerHTML=['一','二','三','四','五','六','日'].map(w=>`<strong class="bonus-weekday">${w}</strong>`).join('')+Array.from({length:(new Date(month+'-01T00:00:00Z').getUTCDay()+6)%7},()=>'<span aria-hidden="true"></span>').join('')+dates.map(date=>{const state=attendanceDraft[date],label=state==='work'?'出攤':state==='rest'?'休息':'未登記';return `<button type="button" class="bonus-date ${state||'unknown'} ${date.startsWith(month)?'':'outside-month'}" data-attendance-date="${date}" ${date>today||attendanceSaving.has(key)?'disabled':''} aria-label="${date} ${label}"><b>${Number(date.slice(5,7))}/${Number(date.slice(8))}</b><span>${label}</span></button>`;}).join('');
   $('bonusWeeks').innerHTML=result.weeks.map(w=>`<p class="${w.passed?'price':'muted'}">${esc(w.from)} ～ ${esc(w.to)}：休息 ${w.rest} 天${w.rest>2?'（超過兩天）':w.missing?'，尚有 '+w.missing+' 天未登記':'，符合規定'}</p>`).join('');
  }
  $('bonusAttendancePerson').onchange=renderAttendance;

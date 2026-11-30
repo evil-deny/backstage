@@ -27,18 +27,20 @@ test('頁面讀取月份、顯示達標明細與 CSV，錯誤日期停用匯出'
  const element=()=>({value:'',checked:false,innerHTML:'',textContent:'',children:[],disabled:false,addEventListener(type,fn){this['on'+type]=fn;},append(child){this.children.push(child);}});
  globalThis.document={getElementById(id){if(!ids.has(id))ids.set(id,element());return ids.get(id);},createElement:element,addEventListener(){}};
  try{const {initBonus}=await import('../assets/bonus-ui.js');const ui=initBonus({api:async(path,method,body)=>{requests.push({path,method,body});return {key:JSON.stringify([body.person.name,body.person.phone.replace(/[\s-]/g,'')]),person:body.person,days:body.days,revision:1};},run:fn=>fn(),toast:()=>{},csv:(...args)=>exports.push(args)});ids.get('bonusMonth').value='2026-11';
- ui.update([order('a','2026-11-01T01:00:00Z',[item('a',1,250)])],[],{settings,revision:1});assert.match(ids.get('bonusPeople').innerHTML,/甲/);assert.match(ids.get('bonusPeople').innerHTML,/NT\$ 30/);assert.match(ids.get('bonusDays').innerHTML,/2026-11-01/);assert.equal(ids.get('bonusMonthField').hidden,false);ids.get('exportBonus').onclick();assert(exports[0][1].some(r=>r.includes(250)));
+ ui.update([order('a','2026-11-01T01:00:00Z',[item('a',1,250)])],[],{settings,revision:1});assert.match(ids.get('bonusPeople').innerHTML,/甲/);assert.match(ids.get('bonusPeople').innerHTML,/NT\$ 30/);assert.match(ids.get('bonusDays').innerHTML,/2026-11-01/);assert.equal(ids.get('bonusMonthField').hidden,false);assert(!ids.get('bonusCalendar').innerHTML.includes('data-attendance-date="2026-10'));assert(!ids.get('bonusCalendar').innerHTML.includes('data-attendance-date="2026-12'));assert.equal((ids.get('bonusCalendar').innerHTML.match(/data-attendance-date=/g)||[]).length,30);assert.equal((ids.get('bonusCalendar').innerHTML.match(/<span aria-hidden="true"><\/span>/g)||[]).length,6);ids.get('exportBonus').onclick();assert(exports[0][1].some(r=>r.includes(250)));
  ids.get('bonusCalendar').onclick({target:{closest:()=>({dataset:{attendanceDate:'2026-11-01'}})}});assert.equal(ids.get('bonusMonth').disabled,false);assert.match(ids.get('bonusAttendanceStatus').textContent,/尚未儲存/);await ids.get('saveBonusAttendance').onclick();assert.equal(requests[0].path,'admin/bonus-attendance');assert.equal(requests[0].body.days['2026-11-01'],'work');assert.equal(ids.get('bonusMonth').disabled,false);ids.get('bonusMonth').value='';ids.get('bonusMonth').onchange();assert.equal(ids.get('exportBonus').disabled,true);assert.match(ids.get('bonusError').textContent,/月份/);
  }finally{delete globalThis.document;}
 });
 
 
-test('全勤需至少22天、每週最多休兩天，跨月及漏登記不得誤發',()=>{
- const dates=attendanceCalendar('2026-11');assert.equal(dates[0],'2026-10-26');assert.equal(dates.at(-1),'2026-12-06');
- const days=Object.fromEntries(dates.map((date,i)=>[date,i%7<5?'work':'rest']));let result=attendanceProgress('2026-11',days);assert.equal(result.workDays,21);assert.equal(result.qualified,false);
- days['2026-11-01']='work';result=attendanceProgress('2026-11',days);assert.equal(result.workDays,22);assert.equal(result.awardCents,200000);
- const missing={...days};delete missing['2026-12-01'];assert.equal(attendanceProgress('2026-11',missing).status,'待完成登記');assert.equal(attendanceProgress('2026-11',missing).awardCents,0);
- const overRest={...days,'2026-11-02':'rest','2026-11-07':'work'};overRest['2026-11-03']='rest';overRest['2026-11-08']='work';overRest['2026-11-04']='rest';overRest['2026-11-14']='work';assert(attendanceProgress('2026-11',overRest).workDays>=22);assert.equal(attendanceProgress('2026-11',overRest).qualified,false);
+test('全勤只檢查當月，滿22天且每週最多休兩天；跨月未登記不阻擋',()=>{
+ const dates=attendanceCalendar('2026-11');assert.equal(dates.length,30);assert.equal(dates[0],'2026-11-01');assert.equal(dates.at(-1),'2026-11-30');
+ const days=Object.fromEntries(dates.map(date=>[date,new Date(date+'T00:00:00Z').getUTCDay()%6===0?'rest':'work']));let result=attendanceProgress('2026-11',days);assert.equal(result.workDays,21);assert.equal(result.qualified,false);
+ days['2026-11-01']='work';result=attendanceProgress('2026-11',days);assert.equal(result.workDays,22);assert.equal(result.awardCents,200000);assert.equal(result.missing,0);assert.deepEqual(result.weeks.map(w=>[w.from,w.to]),[['2026-11-01','2026-11-01'],['2026-11-02','2026-11-08'],['2026-11-09','2026-11-15'],['2026-11-16','2026-11-22'],['2026-11-23','2026-11-29'],['2026-11-30','2026-11-30']]);
+ const screenshot=Object.fromEntries(dates.map(date=>[date,'work']));assert.equal(attendanceProgress('2026-11',screenshot).awardCents,200000);screenshot['2026-10-28']='rest';assert.equal(attendanceProgress('2026-11',screenshot).workDays,30);
+ const missing={...days};delete missing['2026-11-15'];assert.equal(attendanceProgress('2026-11',missing).status,'待完成登記');assert.equal(attendanceProgress('2026-11',missing).awardCents,0);
+ const overRest={...days,'2026-11-02':'rest','2026-11-07':'work','2026-11-03':'rest','2026-11-08':'work','2026-11-04':'rest','2026-11-14':'work','2026-11-15':'work'};assert(attendanceProgress('2026-11',overRest).workDays>=22);assert.equal(attendanceProgress('2026-11',overRest).qualified,false);
+ assert.equal(attendanceCalendar('2028-02').length,29);assert.equal(attendanceCalendar('2027-02').length,28);
 });
 
 test('熱銷排行可排除租金電費，淨銷售額仍保留實際收費',async()=>{
@@ -49,7 +51,7 @@ test('熱銷排行可排除租金電費，淨銷售額仍保留實際收費',asy
 test('出攤日期即時重算全勤，月份人員自由切換保留草稿，失敗可重試且不覆蓋未編輯日期',async()=>{
  const ids=new Map(),requests=[],element=()=>({value:'',checked:false,innerHTML:'',textContent:'',children:[],disabled:false,addEventListener(t,f){this['on'+t]=f;},append(c){this.children.push(c);}});
  globalThis.document={getElementById(id){if(!ids.has(id))ids.set(id,element());return ids.get(id);},createElement:element,addEventListener(){}};
- const key=JSON.stringify(['甲','']),otherKey=JSON.stringify(['乙','']),days=Object.fromEntries(attendanceCalendar('2026-10').map((date,i)=>[date,i%7<5?'work':'rest']));let record={key,person:{name:'甲',phone:''},days,revision:4},fail=false;
+ const key=JSON.stringify(['甲','']),otherKey=JSON.stringify(['乙','']),days=Object.fromEntries(attendanceCalendar('2026-10').map((date,i)=>[date,new Date(date+'T00:00:00Z').getUTCDay()%6===0?'rest':'work']));let record={key,person:{name:'甲',phone:''},days,revision:4},fail=false;
  const initial={settings,revision:1,attendance:[record]},orders=[{...order('a','2026-10-01T01:00:00Z',[item('a',1,250)]),phone:''},{...order('b','2026-10-01T01:00:00Z',[item('b',1,250)]),name:'乙',phone:''}];
  try{const {initBonus}=await import('../assets/bonus-ui.js');const ui=initBonus({api:async(path,method,body)=>{requests.push(body);if(fail)throw Error('模擬連線失敗');assert.equal(body.revision,record.revision);const next={...record.days};for(const [date,status]of Object.entries(body.days))if(status===null)delete next[date];else next[date]=status;record={...record,days:next,revision:record.revision+1};return record;},run:fn=>fn(),toast:()=>{},csv:()=>{}});
  ids.get('bonusMonth').value='2026-10';ui.update(orders,[],initial);ids.get('bonusAttendancePerson').value=key;ids.get('bonusAttendancePerson').onchange();assert.match(ids.get('bonusAttendanceStatus').textContent,/22 \/ 22/);assert.match(ids.get('bonusAttendanceStatus').textContent,/NT\$ 2,000/);
