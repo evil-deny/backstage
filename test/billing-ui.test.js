@@ -1,3 +1,4 @@
+import {billDateLabel} from '../assets/billing-date.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -10,7 +11,7 @@ test('結帳僅選既有批發人、移除電話並提供可選費用，訂單�
  globalThis.document={getElementById:id=>{assert(elements.has(id),'Unexpected element '+id);return elements.get(id);},addEventListener(){}};
  const date=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),orders=[{id:'test-order',name:'測試人',phone:'0912345678',channel:'order',createdAt:date+'T00:00:00+08:00',status:'shipped',revision:1,items:[{id:'p1',name:'豆腐',category:'每日叫貨',qty:2,shippedQty:2,price:100,unit:'板'},{id:'fee-rent',name:'租金位子（景美）',category:'額外費用',qty:1,shippedQty:1,price:2500,unit:'筆',custom:true}],returns:[]}];let sent;
  try{const ui=initBilling({api:async(path,method,body)=>{sent=body;return {...buildBill(body,orders,[],[],[]),id:'test-invoice',paidAt:null};},ask:async()=>true,toast:()=>{},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>{},run:fn=>fn(),csv:()=>{}});elements.get('billingRecordFilter').value='active';ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});
- assert.match(elements.get('billingPerson').innerHTML,/>測試人<\/option>/);assert(!elements.get('billingPerson').innerHTML.includes('未填電話'));assert(!elements.get('billingOrderLines').innerHTML.includes('下方輸入'));assert.equal(elements.get('createBill').disabled,false);
+ assert.match(elements.get('billingPerson').innerHTML,/>測試人<\/option>/);assert(!elements.get('billingPerson').innerHTML.includes('未填電話'));assert(!elements.get('billingOrderLines').innerHTML.includes('下方輸入'));assert.equal(elements.get('createBill').disabled,false);assert.match(elements.get('billingDateWeekday').textContent,/週[日一二三四五六]/);
  await elements.get('createBill').onclick();assert.equal(sent.rent,0);assert.equal(sent.utilities,0);assert.deepEqual(sent.manualItems,[]);assert.equal(sent.person.phone,'0912345678');assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 2,700/);assert(!elements.get('billDetailBody').innerHTML.includes('0912345678'));
  const bill=buildBill(sent,orders,[],[],[]),rows=billImageRows(bill);assert.equal(bill.payableCents,270000);assert(!rows.some(r=>r.text==='租金'||r.text==='廠電費'||r.text==='手填品項合計'));assert(rows.some(r=>r.name==='租金位子（景美）'));
  orders[0].items[0].market=true;orders[0].items[0].price=0;ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});assert.match(elements.get('billingOrderLines').innerHTML,/data-market=/);assert.equal(elements.get('createBill').disabled,true);elements.get('billingOrderLines').querySelectorAll=()=>[{value:'150',dataset:{market:JSON.stringify(['test-order','p1'])}}];elements.get('billingOrderLines').oninput();assert.equal(elements.get('createBill').disabled,false);await elements.get('createBill').onclick();assert.equal(sent.marketPrices[JSON.stringify(['test-order','p1'])],150);assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 2,800/);
@@ -32,4 +33,9 @@ test('頁首收款依批發人與日期篩選，可直接標記並更新開啟�
  await click({showBill:'invoice-target'});assert.equal(modalCalls,1);assert.match(els.get('billDetailBody').innerHTML,/data-pay-bill="invoice-target"/);
  await click({payBill:'invoice-target'});assert.equal(paidCalls,1);assert.match(els.get('billingPaymentSummary').innerHTML,/未收款 · 0 張/);assert.match(els.get('billingPaymentSummary').innerHTML,/已收款 · 2 張/);assert(!els.get('billingQuickPayments').innerHTML.includes('data-pay-bill="invoice-target"'));assert(!els.get('billDetailBody').innerHTML.includes('data-pay-bill='));assert.match(els.get('billDetailBody').innerHTML,/✓ 已收款/);assert.equal(modalCalls,1);
  }finally{delete globalThis.document;}
+});
+
+
+test('結帳日期標示正確星期，不受裝置時區影響',()=>{
+ assert.equal(billDateLabel('2026-11-30'),'2026-11-30（週一）');assert.equal(billDateLabel('2026-12-01'),'2026-12-01（週二）');assert.equal(billDateLabel('2026-11-29'),'2026-11-29（週日）');assert.equal(billDateLabel('2026-02-30'),'2026-02-30');
 });

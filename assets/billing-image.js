@@ -1,3 +1,4 @@
+import {billDateLabel} from './billing-date.js?v=20261130';
 import {orderLabel} from './order-display.js';
 const money=n=>'NT$ '+(n/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
 const group=i=>String(i.category).includes('兩天一次')?'兩天一次':String(i.category).includes('公司庫存')?'公司庫存':i.category||'其他品項';
@@ -27,7 +28,7 @@ export async function renderBillImages(b){
   const canvas=document.createElement('canvas'),height=370+extraHeader+page.reduce((s,r)=>s+r.height,0)+90;canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');if(!ctx)throw Error('無法產生圖片');
   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,width,height);ctx.fillStyle='#17634e';ctx.fillRect(0,0,width,110);ctx.fillStyle='#ffffff';ctx.font='bold 42px '+font;ctx.fillText('福緣素食｜批發結帳單',48,70);
   const label=(text,x,y,size=30,color='#243f35',align='left',maxWidth=1000)=>{ctx.font=size+'px '+font;ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(text,x,y,maxWidth);};
-  label(b.date+'　JS-'+b.id.slice(0,8).toUpperCase(),48,165,29);
+  label(billDateLabel(b.date)+'　JS-'+b.id.slice(0,8).toUpperCase(),48,165,29);
   personLines.forEach((line,j)=>label(line,48,215+j*38,34));
   label(b.paidAt?'● 已收款':'● 未收款',1028,215,33,b.paidAt?'#116438':'#b94519','right');
   if(b.deletedAt)label('已刪除紀錄，帳款保留',48,300+extraHeader,26);
