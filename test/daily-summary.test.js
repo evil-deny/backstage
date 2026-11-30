@@ -26,7 +26,7 @@ test('頁面可初始化、更新、切換及匯出待定時價',async()=>{
  const ui=initDailySummary({csv:(...args)=>exports.push(args)});
  ids.get('dailyDate').value='2026-11-26';ids.get('dailySupply').value='all';ids.get('dailyStatus').value='all';
  ui.update([order('market',{items:[item({market:true,price:0})]})],[],[]);
- assert.match(ids.get('dailyRows').innerHTML,/白豆腐/);assert.match(ids.get('dailyRows').innerHTML,/待定時價/);
+ assert.match(ids.get('dailyRows').innerHTML,/白豆腐/);assert(!ids.get('dailyRows').innerHTML.includes('待定時價'));assert(!ids.get('dailyRows').innerHTML.includes('<small>'));assert.equal((ids.get('dailyRows').innerHTML.match(/<td/g)||[]).length,2);
  ids.get('exportDaily').onclick();assert(exports[0][1].some(r=>r.includes('尚有時價未定價')));
  ids.get('dailyStatus').value='shipped';ids.get('dailyStatus').onchange();assert.equal(ids.get('exportDaily').disabled,true);
  }finally{delete globalThis.document;}

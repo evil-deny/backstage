@@ -1,6 +1,6 @@
 import {initBonus} from './bonus-ui.js?v=no-phone-20261130';
 import {shippedQuantity} from './fulfillment.js';
-import {initDailySummary} from './daily-summary-ui.js?v=purchase-qty-20261129';
+import {initDailySummary} from './daily-summary-ui.js?v=two-columns-20261130';
 import {initBackups} from './backup-ui.js?v=purge-20261125';
 import {initBilling} from './billing-ui.js?v=weekday-20261130';
 import {orderLabel,sourceLabel,sourceClass} from './order-display.js';

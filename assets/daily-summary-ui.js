@@ -11,7 +11,7 @@ export function initDailySummary({csv}){
   const s=summary;
   $('dailyMetrics').innerHTML=metric('叫貨訂單',s.orderCount,s.peopleCount+' 位批發人；'+s.pendingOrders+' 筆未出貨')+metric(s.unpricedQty?'已知叫貨金額':'叫貨商品合計',money(s.amountCents),s.unpricedQty?'尚有時價未定價，非完整金額':'依下單單價或已建立結帳單的時價');
   $('dailySources').innerHTML=s.sources.map(source=>`<section class="panel"><h2>${esc(source.category)}</h2><strong>${esc(money(source.amountCents))}${source.unpricedQty?' ＋ 待定時價':''}</strong></section>`).join('');
-  $('dailyRows').innerHTML=s.rows.map(r=>`<tr><td>${esc(r.category)}</td><td><strong>${esc(r.name)}</strong><small>${esc(r.code)} · ${r.orderCount} 筆訂單</small></td><td class="quantity-unit"><span class="daily-quantity-number">${r.qty.toLocaleString('zh-TW')}</span><span class="daily-quantity-unit"> / ${esc(r.unit)}</span></td><td class="price">${esc(money(r.amountCents))}${r.unpricedQty?`<small class="daily-unpriced">另有 ${r.unpricedQty} / ${esc(r.unit)} 待定時價</small>`:''}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">這一天沒有符合條件的叫貨訂單</td></tr>';
+  $('dailyRows').innerHTML=s.rows.map(r=>`<tr><td><strong>${esc(r.name)}</strong></td><td class="quantity-unit"><span class="daily-quantity-number">${r.qty.toLocaleString('zh-TW')}</span><span class="daily-quantity-unit"> / ${esc(r.unit)}</span></td></tr>`).join('')||'<tr><td colspan="2" class="empty">這一天沒有符合條件的叫貨訂單</td></tr>';
   $('exportDaily').disabled=!s.rows.length;
  }
  for(const id of ['dailyDate','dailySupply','dailyStatus'])$(id).addEventListener('change',render);
