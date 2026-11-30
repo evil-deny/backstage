@@ -14,7 +14,7 @@ export function accountSummaryMarkup(data,{now=new Date()}={}){
 const acknowledgedReminders=new Set();
 export function showPaymentReminder(data,{now=new Date(),storage=globalThis.localStorage,document=globalThis.document}={}){
  const date=new Date(now).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),day=Number(date.slice(8));
- if(day<25||day>30||data.month!==date.slice(0,7)||!(data.unpaidCount>0||data.electricity.remainingCents>0)||document.querySelector('.partner-payment-reminder'))return;
+ if(day<25||data.month!==date.slice(0,7)||!(data.unpaidCount>0||data.electricity.remainingCents>0)||document.querySelector('.partner-payment-reminder'))return;
  let email='';try{email=JSON.parse(storage.getItem('fuyuan-partner-google-grant-v1')||'null')?.email||'';}catch{}
  const key='fuyuan-payment-reminder:'+email+':'+date;
  try{if(storage.getItem(key)==='acknowledged')return;}catch{}
