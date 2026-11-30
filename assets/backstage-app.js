@@ -32,7 +32,7 @@ function orderTable(list){return `<table><thead><tr><th>顧客</th><th>下單時
 function render(){
  const a=analyze(orders),hot=a.rows.filter(r=>!r.extraFee),low=products.filter(p=>p.stock!==null&&p.stock<=10),visible=products.filter(p=>p.orderVisible||p.customerVisible).length;
  $('overviewMetrics').innerHTML=metric('淨銷售額',money(a.revenue),'已出貨金額扣除退貨')+metric('待出貨訂單',a.pending,'下單時已預留庫存')+metric('上架商品',visible,`共 ${products.length} 項商品`)+metric('低庫存提醒',low.length,'目前可售庫存 ≤ 10');
- $('topProducts').innerHTML=hot.length?hot.slice(0,5).map((r,i)=>`<div class="rank-row"><span class="rank">${String(i+1).padStart(2,'0')}</span><div><strong>${esc(r.name)}</strong><small>淨售 ${r.net} ${esc(r.unit??'件')}</small><meter min="0" max="${hot[0].revenue||1}" value="${r.revenue}"></meter></div><b>${money(r.revenue)}</b></div>`).join(''):'<div class="empty">第一筆訂單出貨後，這裡會顯示熱銷商品。</div>';
+ $('topProducts').innerHTML=hot.length?hot.slice(0,5).map((r,i)=>`<div class="rank-row"><span class="rank">${String(i+1).padStart(2,'0')}</span><div><strong>${esc(r.name)}</strong><small>淨售 ${r.net} / ${esc(r.unit??'件')}</small><meter min="0" max="${hot[0].revenue||1}" value="${r.revenue}"></meter></div><b>${money(r.revenue)}</b></div>`).join(''):'<div class="empty">第一筆訂單出貨後，這裡會顯示熱銷商品。</div>';
  $('lowStock').innerHTML=low.slice(0,6).map(p=>`<div class="stock-row"><span>${esc(p.name)}<small>${esc(p.storage)} / ${esc(p.type)}</small></span><b class="badge amber">${p.stock} 件</b></div>`).join('')||'<div class="empty">庫存充足，沒有低庫存商品。</div>';
  $('recentOrders').innerHTML=orders.some(o=>!o.deletedAt)?orderTable(orders.filter(o=>!o.deletedAt).slice(0,6)):empty;renderProducts();renderOrders();renderAnalysis();
 }
