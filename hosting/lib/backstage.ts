@@ -2,7 +2,7 @@ import {staffAccountSummary} from '../public/staff-account-model.js';
 import {defaultBonusSettings} from '../public/bonus-model.js';
 import {bonusSettings,saveAttendance} from './bonus';
 import {shippedQuantity,plannedQuantity,selectedQuantity,normalizePicking} from '../public/fulfillment.js';
-import {validateExtraFee,requireRentAmount,requireRentalDetails,rentalItemName} from '../public/extra-fees.js';
+import {validateExtraFee,requireRentAmount,requireRentalDetails,rentalItemName,optionalRentAmount} from '../public/extra-fees.js';
 import catalog from '../data/catalog.json';
 import {hashId} from './order-erasure.mjs';
 import {purgeOrder,purgePreview} from './order-purge';
@@ -12,7 +12,7 @@ import {movedCatalog} from '../public/catalog-layout.js';
 import {staffEmail,isStaff,isAdmin,allowedOrigin,corsHeaders,startGoogleLogin,googleLogin,revoke,digest,type AccessConfig} from './google-access';
 type Product={id:string;name:string;category:string;type:string;storage:string;image:string;price:number;orderPrice:number;orderUnit:string;customerUnit:string;stock:number|null;orderVisible:boolean;customerVisible:boolean;revision:number;displayNumber?:number|null;code?:string;deletedAt?:string;deletedCode?:string};
 type Item={id:string;name:string;price:number;qty:number;unit?:string;code?:string;category?:string;market:boolean;returnedAt?:string;custom?:boolean;picked?:boolean;pickQty?:number;shippedQty?:number};
-type Order={pickSelectionVersion?:number;id:string;channel:string;name:string;phone:string;note:string;createdAt:string;status:string;items:Item[];returns:Item[];total:number;market:boolean;revision:number;shippedAt?:string;returnClosedAt?:string;archivedAt?:string;deletedAt?:string;deletedArchivedAt?:string;requestFingerprint?:string;submittedTotal?:number;submittedMarket?:boolean};
+type Order={paymentConfirmedAt?:string;pickSelectionVersion?:number;id:string;channel:string;name:string;phone:string;note:string;createdAt:string;status:string;items:Item[];returns:Item[];total:number;market:boolean;revision:number;shippedAt?:string;returnClosedAt?:string;archivedAt?:string;deletedAt?:string;deletedArchivedAt?:string;requestFingerprint?:string;submittedTotal?:number;submittedMarket?:boolean};
 const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
 const text=(v:unknown,max=200):string=>typeof v==='string'&&v.trim().length&&v.length<=max?v.trim():fail(400,'文字欄位未填或過長');
 const number=(v:unknown,max=1e8):number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=max?v:fail(400,'價格與數量必須是非負整數');
@@ -78,7 +78,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
    const email=await staffEmail(request,db),rows=await db.prepare(`SELECT o.body,o.revision,json_extract(i.body,'$.paidAt') AS paid_at
     FROM order_records o LEFT JOIN billing_claims c ON c.order_id=o.id LEFT JOIN billing_invoices i ON i.id=c.invoice_id
     WHERE json_extract(o.body,'$.orderedBy')=? AND json_extract(o.body,'$.deletedAt') IS NULL ORDER BY o.rowid DESC`).bind(email).all<any>();
-   return reply(200,rows.results.map(row=>({...JSON.parse(row.body),revision:row.revision,paymentStatus:row.paid_at?'paid':'unpaid',paidAt:row.paid_at||null})));
+   return reply(200,rows.results.map(row=>{const order=JSON.parse(row.body),paidAt=order.paymentConfirmedAt||row.paid_at||null;return {...order,revision:row.revision,paymentStatus:paidAt?'paid':'unpaid',paidAt};}));
   }
   if(path==='/api/staff/access')return staff?reply(200,{staff:true,admin}):reply(401,{error:'請使用白名單 Google 帳號登入員工系統'});
   if(path==='/api/health')return reply(200,{ok:true});
@@ -124,25 +124,31 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path.startsWith('/api/admin/products/')&&method==='PATCH'){const p=await repo.product(decodeURIComponent(path.split('/').at(-1)!));if(p.deletedAt)fail(409,'商品已刪除，請先還原');if(b.revision!==p.revision)fail(409,'商品已更新，請重新整理');return reply(200,await repo.updateProduct({...p,...validateProduct({...b,orderPrice:b.orderPrice??p.orderPrice,orderUnit:b.orderUnit??p.orderUnit,customerUnit:b.customerUnit??p.customerUnit})}));}
   if(path==='/api/orders'&&method==='POST'){
    const channel=b.channel==='order'?'order':'customer';if(channel==='order'&&!staff)fail(401,'請使用白名單 Google 帳號登入員工系統');
-   const requestId=text(b.requestId,80),requestFingerprint=await digest(JSON.stringify({channel,...(b.rentAmount!==undefined?{rentAmount:b.rentAmount}:{}),...(b.rental!==undefined?{rental:b.rental}:{}),name:b.name,phone:b.phone||'',note:b.note||'',items:Array.isArray(b.items)?b.items.map((i:any)=>({id:i?.id,qty:i?.qty,price:i?.price,...(i?.unit!==undefined?{unit:i.unit}:{}),custom:!!i?.custom,...(i?.custom?{name:i.name}:{})})):null}));
+   const requestId=text(b.requestId,80),requestFingerprint=await digest(JSON.stringify({channel,...(b.rentAmount!==undefined?{rentAmount:b.rentAmount}:{}),...(b.rental!==undefined?{rental:b.rental}:{}),...(b.rentAmount2!==undefined?{rentAmount2:b.rentAmount2}:{}),...(b.rental2!==undefined?{rental2:b.rental2}:{}),name:b.name,phone:b.phone||'',note:b.note||'',items:Array.isArray(b.items)?b.items.map((i:any)=>({id:i?.id,qty:i?.qty,price:i?.price,...(i?.unit!==undefined?{unit:i.unit}:{}),custom:!!i?.custom,...(i?.custom?{name:i.name}:{})})):null}));
    const result=(o:Order)=>{if(o.requestFingerprint&&o.requestFingerprint!==requestFingerprint)fail(409,'這份訂單已送出；修改內容請開始另一張訂購單');return {id:o.id,total:o.submittedTotal??o.total,market:o.submittedMarket??o.market};};const existing=await repo.findRequest(requestId);if(existing)return reply(201,result(existing));
-   const rentAmount=channel==='order'?requireRentAmount(b.rentAmount):null,rental=channel==='order'?requireRentalDetails(rentAmount,b.rental):null;
+   const rentAmount=channel==='order'?requireRentAmount(b.rentAmount):null,rental=channel==='order'?requireRentalDetails(rentAmount,b.rental):null,rentAmount2=channel==='order'?optionalRentAmount(b.rentAmount2):0,rental2=channel==='order'?requireRentalDetails(rentAmount2,b.rental2,'rent2'):null;
    const name=text(b.name,60),phone=typeof b.phone==='string'?b.phone.trim().slice(0,40):'';
    if(channel==='customer'&&!/^[\d+()\s-]{6,40}$/.test(phone))fail(400,'請填寫有效聯絡電話');if(!Array.isArray(b.items)||!b.items.length||b.items.length>300)fail(400,'請選擇 1 至 300 項商品');
    const ids=new Set<string>(),items:Item[]=[];for(const i of b.items){if(!i||typeof i!=='object')fail(400,'商品格式錯誤');if(i.custom){if(channel!=='order')fail(403,'顧客不能建立自訂價格品項');const fee=validateExtraFee(i);const qty=number(i.qty,9999);if(!qty||ids.has(i.id))fail(400,'自訂商品重複或數量為零');ids.add(i.id);items.push({id:text(i.id,80),name:text(i.name,120),price:number(i.price),market:i.price===0,qty,unit:text(i.unit??'件',20),custom:true,picked:false,pickQty:qty,...(fee?{category:'額外費用',fee:true}:{})});continue;}const p=await repo.product(text(i.id,80)),qty=number(i.qty,9999);if(p.deletedAt)fail(409,`${p.name} 已刪除，請更新商品`);if(!qty||ids.has(p.id))fail(400,'商品重複或數量為零');ids.add(p.id);if(!p[channel==='order'?'orderVisible':'customerVisible'])fail(409,`${p.name} 已隱藏`);const unit=channel==='order'?p.orderUnit:p.customerUnit;if(i.unit!==undefined&&i.unit!==unit)fail(409,`${p.name} 販售單位已調整，請更新商品`);const price=channel==='order'?p.orderPrice:p.price;if(i.price!==price)fail(409,`${p.name} 價格已調整，請更新商品`);if(p.stock!==null&&p.stock<qty)fail(409,`${p.name} 庫存不足`);items.push({id:p.id,name:p.name,code:p.code,category:p.category,price,unit,market:price===0,qty,custom:false,picked:false,pickQty:qty});}
-   if(channel==='order'){const rentItem=items.find(i=>i.id==='fee-rent');if((rentAmount===0&&rentItem)||(rentAmount!==0&&(!rentItem||rentItem.price!==rentAmount)))fail(400,'租金位子金額與訂單不一致，請返回修改後再送出');if(rentItem&&rental){(rentItem as any).rental=rental;rentItem.name=rentalItemName(rentItem);}}
-   const o:Order={...(channel==='order'?{orderedBy:await staffEmail(request,db),rentAmount,...(rental?{rental}:{})}:{}),id:'FY-'+crypto.randomUUID(),channel,name,phone,note:typeof b.note==='string'?b.note.slice(0,500):'',createdAt:new Date().toISOString(),status:'new',pickSelectionVersion:1,items,returns:[],total:items.reduce((s,i)=>s+i.price*i.qty,0),market:items.some(i=>i.market),revision:1,requestFingerprint,submittedTotal:items.reduce((s,i)=>s+i.price*i.qty,0),submittedMarket:items.some(i=>i.market)};
+   if(channel==='order'){const rentItem=items.find(i=>i.id==='fee-rent');if((rentAmount===0&&rentItem)||(rentAmount!==0&&(!rentItem||rentItem.price!==rentAmount)))fail(400,'租金位子金額與訂單不一致，請返回修改後再送出');if(rentItem&&rental){(rentItem as any).rental=rental;rentItem.name=rentalItemName(rentItem);}const second=items.find(i=>i.id==='fee-rent-2');if((rentAmount2===0&&second)||(rentAmount2!==0&&(!second||second.price!==rentAmount2)))fail(400,'第二個租金位子金額與訂單不一致');if(second&&rental2){(second as any).rental=rental2;second.name=rentalItemName(second);}}
+   const o:Order={...(channel==='order'?{orderedBy:await staffEmail(request,db),rentAmount,...(rental?{rental}:{}),rentAmount2,...(rental2?{rental2}:{})}:{}),id:'FY-'+crypto.randomUUID(),channel,name,phone,note:typeof b.note==='string'?b.note.slice(0,500):'',createdAt:new Date().toISOString(),status:'new',pickSelectionVersion:1,items,returns:[],total:items.reduce((s,i)=>s+i.price*i.qty,0),market:items.some(i=>i.market),revision:1,requestFingerprint,submittedTotal:items.reduce((s,i)=>s+i.price*i.qty,0),submittedMarket:items.some(i=>i.market)};
    try{await repo.place(o,requestId);}catch(e){const previous=await repo.findRequest(requestId);if(previous)return reply(201,result(previous));if(String(e).includes('CHECK constraint')||String(e).includes('UNIQUE constraint'))fail(409,'價格、單位、上下架或庫存已變更，請更新商品後重試');throw e;}return reply(201,result(o));
   }
   if((path==='/api/admin/orders'||path==='/api/staff/orders')&&method==='GET')return reply(200,await repo.orders());
   if((path.startsWith('/api/admin/orders/')||path.startsWith('/api/staff/orders/'))&&method==='PATCH'){
    const o=await repo.order(decodeURIComponent(path.split('/').at(-1)!));if(b.revision!==o.revision)fail(409,'訂單已更新，請重新整理');let restock:Item[]=[];
+   if(['confirmPayment','clearPayment'].includes(b.action)&&!admin)fail(403,'只有管理員可以修改付款標記');
    if(['delete','restoreOrder','purge','purgePreview'].includes(b.action)&&!admin)fail(403,'只有管理員可以刪除或還原訂單');
    if(b.action==='purgePreview')return reply(200,await purgePreview(db,o));
    if(b.action==='purge')return reply(200,await purgeOrder(db,o,b.revision,b.confirmPermanent,b.billingRevision));
    if(o.deletedAt&&b.action!=='restoreOrder')fail(409,'訂單已刪除，請先還原');
    if(b.action==='delete'){const now=new Date().toISOString();o.deletedArchivedAt=o.archivedAt;o.deletedAt=now;o.archivedAt=now;if(['new','picking'].includes(o.status)){o.status='cancelled';restock=o.items;}}
    else if(b.action==='restoreOrder'&&o.deletedAt){if(o.deletedArchivedAt)o.archivedAt=o.deletedArchivedAt;else delete o.archivedAt;delete o.deletedAt;delete o.deletedArchivedAt;}
+   else if(['confirmPayment','clearPayment'].includes(b.action)){
+    if(o.status==='cancelled')fail(409,'已取消訂單不可更改付款標記');
+    const invoice=await db.prepare("SELECT json_extract(i.body,'$.paidAt') AS paid_at FROM billing_claims c JOIN billing_invoices i ON i.id=c.invoice_id WHERE c.order_id=?").bind(o.id).first<any>();if(invoice?.paid_at)fail(409,'此訂單的結帳單已收款，請於結帳紀錄核對');
+    if(b.action==='confirmPayment'){if(o.paymentConfirmedAt)fail(409,'此訂單已標記付款');o.paymentConfirmedAt=new Date().toISOString();}else{if(!o.paymentConfirmedAt)fail(409,'此訂單尚未標記付款');delete o.paymentConfirmedAt;}
+   }
    else if(b.action==='pick'&&['new','picking'].includes(o.status)){
     const item=o.items.find(i=>i.id===b.itemId)??fail(400,'揀貨品項錯誤');if(b.qty===undefined&&typeof b.picked!=='boolean')fail(400,'揀貨品項錯誤');if(b.picked!==undefined&&typeof b.picked!=='boolean')fail(400,'揀貨勾選狀態錯誤');const qty=b.qty===undefined?plannedQuantity(item):number(b.qty,item.qty);item.pickQty=qty;item.picked=(b.picked??item.picked??false)&&qty>0;(o as any).pickSelectionVersion=1;o.status=o.items.some(i=>i.picked)?'picking':'new';
    }else if(b.action==='ship'&&['new','picking'].includes(o.status)){

@@ -7,7 +7,7 @@ const order=(id,extra={})=>({id,name:'甲',phone:'',orderedBy:email,channel:'ord
 const bill=(id,extra={})=>({id,person:{name:'甲',phone:''},date:'2026-11-02',createdAt:'2026-11-03T00:00:00Z',orders:[{id:'own'}],lines:[],utilitiesCents:500000,paidAt:null,...extra});
 test('已開電費不算已繳；收款後依月份扣掉一萬元，補貨獎金排除費用',()=>{
  const own=order('own',{items:[{id:'p1',qty:1,price:180000,shippedQty:1,category:'公司庫存'},{id:'fee-rent',qty:1,price:2500,category:'額外費用'}]}),b=bill('b');
- let s=staffAccountSummary(email,[own],[b],settings,'2026-11');assert.equal(s.unpaidCount,1);assert.equal(s.bonus.amountCents,18000000);assert.equal(s.bonus.awardCents,200000);assert.equal(s.bonus.remainingCents,12000000);assert.equal(s.electricity.remainingCents,1000000);assert.equal(s.electricity.pendingCents,500000);
+ assert.equal(staffAccountSummary(email,[{...own,paymentConfirmedAt:'now'}],[],settings,'2026-11').unpaidCount,0);let s=staffAccountSummary(email,[own],[b],settings,'2026-11');assert.equal(s.unpaidCount,1);assert.equal(s.bonus.amountCents,18000000);assert.equal(s.bonus.awardCents,200000);assert.equal(s.bonus.remainingCents,12000000);assert.equal(s.electricity.remainingCents,1000000);assert.equal(s.electricity.pendingCents,500000);
  s=staffAccountSummary(email,[own],[{...b,paidAt:'2026-12-01'}],settings,'2026-11');assert.equal(s.unpaidCount,0);assert.equal(s.electricity.paidCents,500000);assert.equal(s.electricity.remainingCents,500000);assert.equal(s.electricity.unbilledCents,500000);
  assert.equal(staffAccountSummary(email,[own],[{...b,paidAt:'2026-12-01'}],settings,'2026-12').electricity.paidCents,0);
 });

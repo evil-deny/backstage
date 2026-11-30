@@ -193,3 +193,21 @@ test('員工帳款摘要有登入與月份檢查，電費標記收款後才扣�
  const currentRevision=sql.prepare("SELECT revision FROM billing_state WHERE id='main'").get().revision;
  const created=await handleBackstage(new Request('https://api.example.test/api/admin/billing',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),revision:currentRevision,person:b.person,date:'2026-12-01',rent:0,utilities:10000,manualItems:[],marketPrices:{},orderRevisions:[{id:own.id,revision:1}]})}),db,config);assert.equal(created.status,200);const utilityBill=await created.json();assert.deepEqual(utilityBill.accountEmails,['staff@example.test']);assert.equal(utilityBill.orders.length,0);const december=await(await get('2026-12')).json();assert.equal(december.electricity.pendingCents,1000000);assert.equal(december.electricity.paidCents,0);
 });
+
+
+test('管理員可未出貨先標記付款及更正，不改庫存金額出貨或結帳',async()=>{
+ const o={id:'direct-payment',name:'先付款測試',phone:'',orderedBy:'staff@example.test',channel:'order',createdAt:'2026-11-30T00:00:00Z',status:'new',total:100,items:[{id:'p1',qty:1,price:100}],returns:[],revision:1};sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(o.id,'request-direct-payment',JSON.stringify(o),1);const path='admin/orders/'+o.id;
+ assert.equal((await request('staff/orders/'+o.id,{action:'confirmPayment',revision:1},staffToken)).status,403);
+ const beforeStock=sql.prepare('SELECT stock FROM inventory').get().stock,beforeBills=sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n;
+ const paid=await request(path,{action:'confirmPayment',revision:1});assert.equal(paid.status,200);assert(paid.body.paymentConfirmedAt);assert.equal(paid.body.status,'new');assert.equal(paid.body.total,100);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,beforeStock);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n,beforeBills);
+ const mine=await handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config);assert.equal((await mine.json()).find(row=>row.id===o.id).paymentStatus,'paid');assert.equal((await request(path,{action:'confirmPayment',revision:1})).status,409);
+ const cleared=await request(path,{action:'clearPayment',revision:2});assert.equal(cleared.status,200);assert.equal(cleared.body.paymentConfirmedAt,undefined);assert.equal(cleared.body.status,'new');
+});
+
+test('第二個租金選填，兩個位子獨立保存與計價，不允許漏名稱日期或金額不符',async()=>{
+ const post=async b=>handleBackstage(new Request('https://api.example.test/api/orders',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+staffToken},body:JSON.stringify(b)}),db,config);
+ const body={requestId:crypto.randomUUID(),channel:'order',name:'兩個位子測試',rentAmount:2500,rental:{name:'景美',date:'2026-12-01'},rentAmount2:2700,rental2:{name:'竹北',date:'2026-12-01'},items:[{id:'fee-rent',name:'租金位子',custom:true,price:2500,qty:1,unit:'筆'},{id:'fee-rent-2',name:'租金位子（二）',custom:true,price:2700,qty:1,unit:'筆'}]};
+ const result=await post(body);assert.equal(result.status,201);const data=await result.json();assert.equal(data.total,5200);const stored=JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(data.id).body);assert.equal(stored.rental2.name,'竹北');assert.match(stored.items[1].name,/竹北/);assert(stored.items.every(i=>i.category==='額外費用'));
+ for(const change of [{rental2:undefined},{rentAmount2:0},{rentAmount2:100},{rental2:{name:'竹北',date:'invalid'}}])assert.equal((await post({...body,...change,requestId:crypto.randomUUID()})).status,400);
+ const one=await post({...body,requestId:crypto.randomUUID(),rentAmount2:undefined,rental2:undefined,items:[body.items[0]]});assert.equal(one.status,201);assert.equal((await one.json()).total,2500);
+});

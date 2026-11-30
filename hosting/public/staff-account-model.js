@@ -13,7 +13,7 @@ export function staffAccountSummary(email,orders,bills,settings=defaultBonusSett
  const own=orders.filter(o=>o.channel==='order'&&o.orderedBy===email&&!o.deletedAt),ownIds=new Set(own.map(o=>o.id));
  const related=bills.filter(b=>Array.isArray(b.accountEmails)?b.accountEmails.includes(email):(b.orders||[]).some(o=>ownIds.has(o.id))||billAccountEmails(b,orders,memberEmails).includes(email));
  const paidIds=new Set(related.filter(b=>b.paidAt).flatMap(b=>(b.orders||[]).map(o=>o.id)));
- const unpaid=own.filter(o=>['shipped','returned'].includes(o.status)&&!paidIds.has(o.id)&&(o.total-(o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0)>0||o.items.some(i=>i.market&&shippedQuantity(i)>0)));
+ const unpaid=own.filter(o=>['shipped','returned'].includes(o.status)&&!o.paymentConfirmedAt&&!paidIds.has(o.id)&&(o.total-(o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0)>0||o.items.some(i=>i.market&&shippedQuantity(i)>0)));
  const bonus=bonusSummary(own,related,{...settings,includeFees:false},{from:month+'-01',to:last.toISOString().slice(0,10)});
  const electricity=b=>Math.max(0,b.utilitiesCents||0)+(b.lines||[]).filter(i=>i.id==='fee-electricity'||['電費','廠電費'].includes(i.name)).reduce((s,i)=>s+i.grossCents,0);
  const monthBills=related.filter(b=>b.date?.slice(0,7)===month),billedCents=monthBills.reduce((s,b)=>s+electricity(b),0),paidCents=monthBills.filter(b=>b.paidAt).reduce((s,b)=>s+electricity(b),0),targetCents=1000000;
