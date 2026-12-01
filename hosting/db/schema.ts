@@ -19,3 +19,5 @@ export const staffMembers=sqliteTable('staff_members',{email:text('email').prima
 export const apiGrants=sqliteTable('api_grants',{hash:text('hash').primaryKey(),expires:integer('expires').notNull(),provider:text('provider').notNull().default('chatgpt'),subject:text('subject'),email:text('email'),audience:text('audience')});
 export const connectionTickets=sqliteTable('connection_tickets',{hash:text('hash').primaryKey(),challenge:text('challenge').notNull(),expires:integer('expires').notNull()});
 export const googleLoginChallenges=sqliteTable('google_login_challenges',{hash:text('hash').primaryKey(),challenge:text('challenge').notNull(),expires:integer('expires').notNull()});
+
+export const stockEvents=sqliteTable('stock_events',{id:text('id').primaryKey(),requestId:text('request_id').notNull().unique(),productId:text('product_id').notNull(),createdAt:text('created_at').notNull(),kind:text('kind').notNull(),body:text('body').notNull()});

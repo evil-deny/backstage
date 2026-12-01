@@ -95,3 +95,10 @@ npx wrangler d1 export DB --remote --output /private/fuyuan.sql
 
 
 員工月摘要 API `/api/staff/account-summary` 計算本人未繳款訂單、補貨獎金與月繳電費。使用既有 orders／billing／bonus_settings，無 migration。後台建立結帳單時將可對應帳號存入 JSON `accountEmails`；電費以結帳單日期的月份計算，實際收款後才抵扣 1,000,000 分的月應繳額。
+
+
+### 員工庫存盤點
+
+部署前先套用 `hosting/drizzle/0012_stock_events.sql`（新增紀錄表與索引，不改既有庫存）。員工「出貨 → 庫存盤點」可盤點實際庫存、登記進貨、依日期核對進出。帳面實存＝可售庫存＋待出貨預留量；盤點確認後，可售庫存改為實盤數量減預留量。實盤少於預留量時需先核對待出貨訂單。
+
+紀錄自功能啟用起建立，舊進貨資料不補算；帳面差異以盤點／其他調整獨立顯示。庫存紀錄不保存訂單編號或訂購人資料。完整備份格式升為 v4，包含 `stock_events`，仍可還原 v1～v3 備份。
