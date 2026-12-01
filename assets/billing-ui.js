@@ -21,11 +21,8 @@ export function initBilling({api,ask,toast,getOrders,getProducts,refresh,run,csv
   $('deletedPeopleList').innerHTML=data.deletedPeople.map(p=>`<div class="billing-record"><div><strong>${esc(p.person.name)}</strong><small>帳款與退貨資料保留</small></div><div class="product-actions"><button data-restore-person="${esc(p.key)}">還原批發人</button><button class="danger-link" data-purge-person="${esc(p.key)}">永久刪除</button></div></div>`).join('')||'<p class="empty">沒有已刪除的批發人</p>';
  }
  function renderDraft(){
-  const selected=person(),date=$('billingDate').value,orders=billOrders(getOrders(),data.bills,selected,date),pending=getOrders().filter(o=>o.channel==='order'&&!o.deletedAt&&personKey(o)===personKey(selected)&&billingDay(o.createdAt)===date&&['new','picking'].includes(o.status));
-  $('billingPending').textContent=pending.length?`包含 ${pending.length} 筆待出貨訂單，依原訂購數量結帳；之後少出貨的差額會自動加入退貨抵扣。`:'';
+  const selected=person(),date=$('billingDate').value,orders=billOrders(getOrders(),data.bills,selected,date);
   const lines=orders.flatMap(o=>o.items.filter(i=>billingQuantity(o,i)>0).map(i=>({...i,qty:billingQuantity(o,i),orderId:o.id,category:i.category??(i.custom?'客製化品項':getProducts().find(p=>p.id===i.id)?.category??'未記錄分類')})));
-  if(lines.some(i=>i.category==='額外費用'))$('billingPending').textContent+=' 租金等額外費用已依訂單帶入，請勿重複加收。';
-  const preconfirmed=getOrders().filter(o=>o.channel==='order'&&!o.deletedAt&&personKey(o)===personKey(selected)&&billingDay(o.createdAt)===date&&o.paymentConfirmedAt);if(preconfirmed.length)$('billingPending').textContent+=` 有 ${preconfirmed.length} 單已記錄先收款，請核對已繳金額，勿重複收取。`;
   const marketLines=lines.filter(i=>i.market);$('billingOrderLines').hidden=!marketLines.length;
   $('billingOrderLines').innerHTML=marketLines.length?'<h3>填寫時價單價</h3><div class="form-grid">'+marketLines.map(i=>`<label>${esc(i.name)} · ${i.qty} / ${esc(i.unit??'件')}<input class="billing-market" type="number" min="0" step="0.01" inputmode="decimal" data-market="${esc(JSON.stringify([i.orderId,i.id]))}" aria-label="${esc(i.name)} 時價單價（元）"><small>${esc(orderLabel(i.orderId))} · 單價（元）</small></label>`).join('')+'</div>':'';
   updateTotals();renderHistory();renderRefunds();

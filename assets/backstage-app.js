@@ -2,7 +2,7 @@ import {initBonus} from './bonus-ui.js?v=month-only-20261130';
 import {shippedQuantity} from './fulfillment.js';
 import {initDailySummary} from './daily-summary-ui.js?v=two-columns-20261130';
 import {initBackups} from './backup-ui.js?v=purge-20261125';
-import {initBilling} from './billing-ui.js?v=compact-totals-20261201';
+import {initBilling} from './billing-ui.js?v=clean-collection-20261201';
 import {orderLabel,sourceLabel,sourceClass} from './order-display.js';
 import {analyze} from './metrics.js?v=goods-only-20261130';
 import {catalogOrder} from './catalog-order.js';
