@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {initBilling} from '../assets/billing-ui.js';
 import {buildBill} from '../assets/billing-model.js';
 import {billImageRows} from '../assets/billing-image.js';
-test('結帳僅選既有批發人、移除電話並提供可選費用，訂單租金照常計算',async()=>{
+test('收款移除額外加收欄位，租金與電費依訂單帶入且不重複計算',async()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),elements=new Map();for(const [,id]of html.matchAll(/id="([^"]+)"/g))elements.set(id,{value:'',dataset:{},innerHTML:'',textContent:'',disabled:false,addEventListener(type,fn){this['on'+type]=fn;},querySelectorAll:()=>[],showModal(){},close(){}});
  for(const id of ['billingName','billingPhone','billingPersonFields'])assert(!elements.has(id));
  globalThis.document={getElementById:id=>{assert(elements.has(id),'Unexpected element '+id);return elements.get(id);},addEventListener(){}};
@@ -15,8 +15,9 @@ test('結帳僅選既有批發人、移除電話並提供可選費用，訂單�
  await elements.get('createBill').onclick();assert.equal(sent.rent,0);assert.equal(sent.utilities,0);assert.deepEqual(sent.manualItems,[]);assert.equal(sent.person.phone,'0912345678');assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 2,700/);assert(!elements.get('billDetailBody').innerHTML.includes('0912345678'));
  const bill=buildBill(sent,orders,[],[],[]),rows=billImageRows(bill);assert.equal(bill.payableCents,270000);assert(!rows.some(r=>r.text==='租金'||r.text==='廠電費'||r.text==='手填品項合計'));assert(rows.some(r=>r.name==='租金位子（景美）'));
  orders[0].items[0].market=true;orders[0].items[0].price=0;ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});assert.match(elements.get('billingOrderLines').innerHTML,/data-market=/);assert.equal(elements.get('billingOrderLines').hidden,false);assert(!elements.get('billingOrderLines').innerHTML.includes('租金位子'));assert.equal(elements.get('createBill').disabled,true);elements.get('billingOrderLines').querySelectorAll=()=>[{value:'150',dataset:{market:JSON.stringify(['test-order','p1'])}}];elements.get('billingOrderLines').oninput();assert.equal(elements.get('createBill').disabled,false);await elements.get('createBill').onclick();assert.equal(sent.marketPrices[JSON.stringify(['test-order','p1'])],150);assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 2,800/);
- elements.get('billingRentEnabled').checked=true;elements.get('billingRentEnabled').onchange();elements.get('billingRent').value='100';elements.get('billingRent').oninput();elements.get('billingUtilitiesEnabled').checked=true;elements.get('billingUtilitiesEnabled').onchange();elements.get('billingUtilities').value='50';elements.get('billingUtilities').oninput();assert.equal(elements.get('billingRentField').hidden,false);await elements.get('createBill').onclick();assert.equal(sent.rent,100);assert.equal(sent.utilities,50);assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 2,950/);assert.equal(elements.get('billingRentEnabled').checked,false);assert.equal(elements.get('billingRentField').hidden,true);
- elements.get('billingRent').value='999';elements.get('billingUtilities').value='999';await elements.get('createBill').onclick();assert.equal(sent.rent,0);assert.equal(sent.utilities,0);
+ for(const id of ['billingRentEnabled','billingUtilitiesEnabled','billingRent','billingUtilities'])assert(!elements.has(id));assert(!html.includes('另外加收費用'));assert(!html.includes('退貨金額自動抵扣；超過本次貨款'));
+ orders[0].items.push({id:'fee-electricity',name:'電費',category:'額外費用',qty:1,shippedQty:1,price:500,unit:'筆',custom:true});ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});await elements.get('createBill').onclick();assert.equal(sent.rent,0);assert.equal(sent.utilities,0);assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 3,300/);
+
  }finally{delete globalThis.document;}
 });
 
