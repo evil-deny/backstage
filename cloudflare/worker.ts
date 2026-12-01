@@ -22,7 +22,7 @@ const worker={
      const recent=(await env.BACKUPS.prepare('SELECT id,started_at,completed_at,status,byte_length,counts,error FROM backup_runs ORDER BY started_at DESC LIMIT 10').all()).results;
      const lastSuccess=await env.BACKUPS.prepare("SELECT id,completed_at,byte_length FROM backup_runs WHERE status='complete' ORDER BY completed_at DESC LIMIT 1").first();
      const cleanup=await pendingBackupCleanup(env.DB,env.BACKUPS);
-     return reply(request,{cleanupPending:cleanup.ids.length,schedule:'每天凌晨 03:10（台灣時間）',retentionDays:30,lastSuccess,recent,warning:cleanup.ids.length?'永久刪除訂單的舊備份尚待清理，請按「繼續清理舊備份」。':recent[0]?.status==='failed'?'最近一次備份失敗，請檢查資料備份頁的原因。':!lastSuccess||Date.now()-Date.parse(String(lastSuccess.completed_at))>36*3600000?'尚無最近 36 小時內的成功備份，請立即檢查。':null});
+     return reply(request,{cleanupPending:cleanup.ids.length,schedule:'每天上午 08:10（台灣時間）',retentionDays:30,lastSuccess,recent,warning:cleanup.ids.length?'永久刪除訂單的舊備份尚待清理，請按「繼續清理舊備份」。':recent[0]?.status==='running'&&Date.now()-Date.parse(String(recent[0].started_at))>30*60000?'最近一次備份已中斷超過 30 分鐘，請待資料庫恢復後重新備份。':recent[0]?.status==='failed'?'最近一次備份失敗，請檢查資料備份頁的原因。':!lastSuccess||Date.now()-Date.parse(String(lastSuccess.completed_at))>36*3600000?'尚無最近 36 小時內的成功備份，請立即檢查。':null});
     }
     if(path==='/api/admin/backups/cleanup'&&request.method==='GET')return reply(request,await pendingBackupCleanup(env.DB,env.BACKUPS));
     if(path==='/api/admin/backups/cleanup'&&request.method==='POST'){

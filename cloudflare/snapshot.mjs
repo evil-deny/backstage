@@ -39,6 +39,13 @@ export function snapshotToSql(snapshot,{includeSchema=true}={}){
 
 export async function createBackup(db,backups){
  const id=new Date().toISOString().replaceAll(':','-')+'-'+crypto.randomUUID().slice(0,8),started=new Date().toISOString();
+ // An account-wide quota block can prevent even the failure handler from writing.
+ // Retire those abandoned attempts once D1 accepts requests again; never publish partial chunks.
+ const stale=new Date(Date.now()-30*60000).toISOString();
+ await backups.batch([
+  backups.prepare("DELETE FROM backup_chunks WHERE backup_id IN (SELECT id FROM backup_runs WHERE status='running' AND started_at<?)").bind(stale),
+  backups.prepare("UPDATE backup_runs SET status='failed',error='備份中斷逾 30 分鐘，未完成完整性驗證' WHERE status='running' AND started_at<?").bind(stale)
+ ]);
  await backups.prepare("INSERT INTO backup_runs(id,started_at,status) VALUES(?,?,'running')").bind(id,started).run();
  try{
   const snapshot=validateSnapshot(await snapshotDatabase(db)),body=JSON.stringify(snapshot),bytes=new TextEncoder().encode(body).length;

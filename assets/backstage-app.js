@@ -1,7 +1,7 @@
 import {initBonus} from './bonus-ui.js?v=attendance-22-days-20261201';
 import {shippedQuantity} from './fulfillment.js';
 import {initDailySummary} from './daily-summary-ui.js?v=two-columns-20261130';
-import {initBackups} from './backup-ui.js?v=purge-20261125';
+import {initBackups} from './backup-ui.js?v=quota-20261202';
 import {initBilling} from './billing-ui.js?v=backorders-20261201';
 import {orderLabel,sourceLabel,sourceClass} from './order-display.js';
 import {analyze} from './metrics.js?v=goods-only-20261130';
@@ -21,7 +21,7 @@ async function api(path,method='GET',body){try{return await FuyuanCloud.request(
 function toast(message){$('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.remove('show'),6000);}
 function showLogin(){$('workspace').hidden=true;$('login').hidden=false;if(!googleLoginMounted){googleLoginMounted=true;$('googleLoginError').textContent='';$('retryGoogleLogin').hidden=true;FuyuanCloud.mountGoogle($('googleSignIn'),async()=>{googleLoginMounted=false;await refresh();},googleLoginError).catch(googleLoginError);}}
 function googleLoginError(e){googleLoginMounted=false;$('googleLoginError').textContent=e.message;$('retryGoogleLogin').hidden=false;}
-async function refresh(){const result=await Promise.all([api('admin/catalog'),api('admin/orders'),api('admin/billing'),api('admin/bonus-settings')]);const catalog=result[0];orders=result[1];paidOrderIds=new Set(result[2].bills.filter(b=>b.paidAt).flatMap(b=>b.orders.map(o=>o.id)));products=catalog.products;deletedProducts=catalog.deletedProducts;catalogRevision=catalog.revision;for(const id of selectedProducts)if(!products.some(p=>p.id===id))selectedProducts.delete(id);products.sort(catalogOrder);$('workspace').hidden=false;$('login').hidden=true;render();billing.update(result[2]);dailySummary.update(orders,result[2].bills,[...products,...deletedProducts]);bonus.update(orders,result[2].bills,result[3]);backups.refresh().catch(()=>{});$('updatedAt').textContent='更新於 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'});}
+async function refresh(){const result=await Promise.all([api('admin/catalog'),api('admin/orders'),api('admin/billing'),api('admin/bonus-settings')]);const catalog=result[0];orders=result[1];paidOrderIds=new Set(result[2].bills.filter(b=>b.paidAt).flatMap(b=>b.orders.map(o=>o.id)));products=catalog.products;deletedProducts=catalog.deletedProducts;catalogRevision=catalog.revision;for(const id of selectedProducts)if(!products.some(p=>p.id===id))selectedProducts.delete(id);products.sort(catalogOrder);$('workspace').hidden=false;$('login').hidden=true;render();billing.update(result[2]);dailySummary.update(orders,result[2].bills,[...products,...deletedProducts]);bonus.update(orders,result[2].bills,result[3]);if(view==='backups')backups.refresh().catch(()=>{});$('updatedAt').textContent='更新於 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'});}
 const metric=(title,value,sub)=>`<article class="metric"><p>${title}</p><strong>${value}</strong><small>${sub}</small></article>`;
 const empty='<p class="empty">目前沒有符合的資料</p>';
 function paymentBadge(order){const paid=isOrderPaid(order);return `<span class="billing-payment-status ${paid?'is-paid':'is-unpaid'}">${paid?'已付款':'未付款'}</span>`;}
@@ -115,7 +115,7 @@ $('exportProducts').onclick=()=>csv('商品目錄.csv',[['商品編號','商品'
 $('exportAnalysis').onclick=()=>csv('商品銷售分析.csv',[['商品ID','商品','單位','銷售數量','退貨數量','淨數量','淨銷售額'],...analysis.rows.map(r=>[productCode([...products,...deletedProducts].find(p=>p.id===r.id)||{id:r.id}),r.name,r.unit,r.sold,r.returned,r.net,r.revenue])]);
 $('retryGoogleLogin').onclick=()=>{googleLoginMounted=false;showLogin();};
 FuyuanCloud.ready.then(refresh).catch(e=>{if(!e.message.includes('登入'))toast(e.message);});
-setInterval(()=>{if(!document.hidden&&!$('workspace').hidden&&!document.querySelector('dialog[open]'))refresh().catch(e=>toast(e.message));},15000);
+setInterval(()=>{if(!document.hidden&&!$('workspace').hidden&&!document.querySelector('dialog[open]'))refresh().catch(e=>toast(e.message));},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('workspace').hidden)refresh().catch(e=>toast(e.message));});
 
 $('imageDialog').addEventListener('click',e=>{if(e.target===$('imageDialog'))$('imageDialog').close();});

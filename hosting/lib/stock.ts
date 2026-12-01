@@ -2,12 +2,16 @@ const fail=(status:number,message:string):never=>{throw Object.assign(Error(mess
 const day=(value:string)=>new Date(value).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
 const reservedSql=`(SELECT COALESCE(SUM(CAST(json_extract(j.value,'$.qty') AS INTEGER)),0) FROM order_records o,json_each(o.body,'$.items') j WHERE json_extract(j.value,'$.id')=i.id AND COALESCE(json_extract(j.value,'$.custom'),0)=0 AND json_extract(o.body,'$.status') IN ('new','picking') AND json_extract(o.body,'$.deletedAt') IS NULL)`;
 const physicalSql=`CASE WHEN i.stock IS NULL THEN NULL ELSE i.stock+${reservedSql} END`;
+// Materialize once per request, rather than scan every order again for every product.
+const reservesCte=`WITH totals AS MATERIALIZED (SELECT json_extract(j.value,'$.id') AS product_id,SUM(CAST(json_extract(j.value,'$.qty') AS INTEGER)) AS qty FROM order_records o,json_each(o.body,'$.items') j WHERE json_extract(o.body,'$.status') IN ('new','picking') AND json_extract(o.body,'$.deletedAt') IS NULL AND COALESCE(json_extract(j.value,'$.custom'),0)=0 GROUP BY json_extract(j.value,'$.id')), reserves AS MATERIALIZED (SELECT json_group_object(product_id,qty) AS quantities FROM totals)`;
+const reserveJoin=`CROSS JOIN reserves r`;
+const aggregateReserved=`COALESCE(json_extract(r.quantities,'$."'||i.id||'"'),0)`;
 export function stockEvents(db:D1Database,changes:any[],kind:string,actor='',requestId='',fingerprint=''){
  const statements:D1PreparedStatement[]=[],now=new Date().toISOString();
  for(const change of changes){
   const eventId=crypto.randomUUID(),requestKey=requestId||eventId;
   // The first observed physical balance becomes the opening balance; historical movements are not invented.
-  statements.push(db.prepare(`INSERT OR IGNORE INTO stock_events(id,request_id,product_id,created_at,kind,body) SELECT 'opening:'||i.id,'opening:'||i.id,i.id,?,'opening',json_object('unit',COALESCE(json_extract(i.body,'$.orderUnit'),'件'),'physicalAfter',${physicalSql}-?,'availableAfter',i.stock-?,'physicalDelta',0,'reservedAfter',${reservedSql}-?) FROM inventory i WHERE i.id=? AND instr(COALESCE(json_extract(i.body,'$.category'),''),'公司庫存')>0`).bind(now,change.physicalDelta,change.availableDelta,change.reservedDelta||0,change.id));
+  statements.push(db.prepare(`INSERT OR IGNORE INTO stock_events(id,request_id,product_id,created_at,kind,body) SELECT 'opening:'||i.id,'opening:'||i.id,i.id,?,'opening',json_object('unit',COALESCE(json_extract(i.body,'$.orderUnit'),'件'),'physicalAfter',${physicalSql}-?,'availableAfter',i.stock-?,'physicalDelta',0,'reservedAfter',${reservedSql}-?) FROM inventory i WHERE i.id=? AND instr(COALESCE(json_extract(i.body,'$.category'),''),'公司庫存')>0 AND NOT EXISTS(SELECT 1 FROM stock_events s WHERE s.id='opening:'||i.id)`).bind(now,change.physicalDelta,change.availableDelta,change.reservedDelta||0,change.id));
   if(kind==='opening')continue;
   statements.push(db.prepare(`INSERT INTO stock_events(id,request_id,product_id,created_at,kind,body) SELECT ?,?,i.id,?,?,json_object('unit',COALESCE(json_extract(i.body,'$.orderUnit'),'件'),'physicalAfter',${physicalSql},'availableAfter',i.stock,'reservedAfter',${reservedSql},'physicalDelta',?,'availableDelta',?,'actor',?,'fingerprint',?,'revision',i.revision) FROM inventory i WHERE i.id=? AND instr(COALESCE(json_extract(i.body,'$.category'),''),'公司庫存')>0`).bind(eventId,requestKey,now,kind,change.physicalDelta,change.availableDelta,actor,fingerprint,change.id));
  }
@@ -16,11 +20,11 @@ export function stockEvents(db:D1Database,changes:any[],kind:string,actor='',req
 export async function stockOverview(db:D1Database,date:string){
  if(!/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)fail(400,'請選擇有效日期');
 
- await db.prepare(`INSERT OR IGNORE INTO stock_events(id,request_id,product_id,created_at,kind,body) SELECT 'opening:'||i.id,'opening:'||i.id,i.id,?,'opening',json_object('unit',COALESCE(json_extract(i.body,'$.orderUnit'),'件'),'physicalAfter',${physicalSql},'availableAfter',i.stock,'physicalDelta',0,'reservedAfter',${reservedSql}) FROM inventory i WHERE instr(COALESCE(json_extract(i.body,'$.category'),''),'公司庫存')>0 AND json_extract(i.body,'$.deletedAt') IS NULL`).bind(new Date().toISOString()).run();
+ await db.prepare(`${reservesCte} INSERT OR IGNORE INTO stock_events(id,request_id,product_id,created_at,kind,body) SELECT 'opening:'||i.id,'opening:'||i.id,i.id,?,'opening',json_object('unit',COALESCE(json_extract(i.body,'$.orderUnit'),'件'),'physicalAfter',CASE WHEN i.stock IS NULL THEN NULL ELSE i.stock+${aggregateReserved} END,'availableAfter',i.stock,'physicalDelta',0,'reservedAfter',${aggregateReserved}) FROM inventory i ${reserveJoin} WHERE instr(COALESCE(json_extract(i.body,'$.category'),''),'公司庫存')>0 AND json_extract(i.body,'$.deletedAt') IS NULL AND NOT EXISTS(SELECT 1 FROM stock_events s WHERE s.id='opening:'||i.id)`).bind(new Date().toISOString()).run();
  // Only balances at the beginning of the day and events within that day are needed.
  const start=new Date(date+'T00:00:00+08:00').toISOString(),end=new Date(Date.parse(start)+86400000).toISOString();
  const snapshot=await db.batch([
-  db.prepare(`SELECT i.*,${reservedSql} AS reserved FROM inventory i WHERE instr(COALESCE(json_extract(i.body,'$.category'),''),'公司庫存')>0 AND json_extract(i.body,'$.deletedAt') IS NULL ORDER BY CAST(json_extract(i.body,'$.displayNumber') AS INTEGER),i.id`),
+  db.prepare(`${reservesCte} SELECT i.*,${aggregateReserved} AS reserved FROM inventory i ${reserveJoin} WHERE instr(COALESCE(json_extract(i.body,'$.category'),''),'公司庫存')>0 AND json_extract(i.body,'$.deletedAt') IS NULL ORDER BY CAST(json_extract(i.body,'$.displayNumber') AS INTEGER),i.id`),
   db.prepare(`SELECT * FROM stock_events WHERE created_at>=? AND created_at<? ORDER BY created_at,rowid`).bind(start,end),
   db.prepare(`SELECT s.* FROM inventory i JOIN stock_events s ON s.rowid=(SELECT p.rowid FROM stock_events p WHERE p.product_id=i.id AND p.created_at<? ORDER BY p.created_at DESC,p.rowid DESC LIMIT 1) WHERE instr(COALESCE(json_extract(i.body,'$.category'),''),'公司庫存')>0`).bind(start)
  ]);const rows=snapshot[0].results as any[],events=snapshot[1].results as any[],previous=snapshot[2].results as any[];

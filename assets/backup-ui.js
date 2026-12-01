@@ -4,7 +4,7 @@ export function initBackups({api,run,toast,download}){
  async function refresh(){
   try{const data=await api('admin/backups');$('backupHealth').textContent=data.warning||'每日自動備份正常';$('backupHealth').className=data.warning?'backup-warning':'backup-ok';$('backupLastSuccess').textContent='最近成功：'+time(data.lastSuccess?.completed_at);$('backupSchedule').textContent=data.schedule+'，保留最近 '+data.retentionDays+' 天。';
    $('cleanupBackups').hidden=!data.cleanupPending;
-   $('backupRecords').innerHTML=data.recent.map(record=>`<tr><td>${esc(time(record.started_at))}</td><td>${record.status==='complete'?'成功':record.status==='running'?'處理中':'失敗'}</td><td>${record.byte_length?Math.ceil(record.byte_length/1024)+' KB':'—'}</td><td>${record.status==='complete'?`<button data-download-backup="${esc(record.id)}">下載備份</button>`:esc(record.error||'')}</td></tr>`).join('')||'<tr><td colspan="4">尚無備份紀錄</td></tr>';
+   $('backupRecords').innerHTML=data.recent.map(record=>`<tr><td>${esc(time(record.started_at))}</td><td>${record.status==='complete'?'成功':record.status==='running'?(Date.now()-Date.parse(record.started_at)>30*60000?'已中斷':'處理中'):'失敗'}</td><td>${record.byte_length?Math.ceil(record.byte_length/1024)+' KB':'—'}</td><td>${record.status==='complete'?`<button data-download-backup="${esc(record.id)}">下載備份</button>`:esc(record.error||'')}</td></tr>`).join('')||'<tr><td colspan="4">尚無備份紀錄</td></tr>';
   }catch(error){$('backupHealth').textContent='無法確認備份狀態，請開啟資料備份頁重試';$('backupHealth').className='backup-warning';throw error;}
  }
  let cleaning=null;

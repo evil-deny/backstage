@@ -8,6 +8,8 @@ import {snapshotDatabase,snapshotToSql,createBackup,readBackup,sanitizeBackup,pe
 mkdirSync('dist/test',{recursive:true});
 await build({entryPoints:['../hosting/lib/backstage.ts'],bundle:true,platform:'node',format:'esm',alias:{jose:fileURLToPath(new URL('../node_modules/jose/dist/webapi/index.js',import.meta.url))},outfile:'dist/test/backend.mjs'});
 const {handleBackstage}=await import('../dist/test/backend.mjs');
+await build({entryPoints:['../hosting/lib/stock.ts'],bundle:true,platform:'node',format:'esm',outfile:'dist/test/stock.mjs'});
+const {stockOverview}=await import('../dist/test/stock.mjs');
 function wrap(sql){
  function prepare(query,args=[]){return {
   bind(...values){return prepare(query,values);},
@@ -18,6 +20,19 @@ function wrap(sql){
  };}
  return {prepare,async batch(statements){sql.exec('BEGIN');try{const result=statements.map(s=>s._run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 }
+test('盤點一次彙總全部預留量，重讀不重建開帳，排除取消、刪除與客製商品',async()=>{
+ const local=new DatabaseSync(':memory:');for(const name of readdirSync('../hosting/drizzle').filter(n=>n.endsWith('.sql')).sort())local.exec(readFileSync('../hosting/drizzle/'+name,'utf8'));
+ for(let n=0;n<80;n++)local.prepare('INSERT INTO inventory VALUES(?,?,?,?,?,?,?,?)').run('q'+n,JSON.stringify({name:'盤點'+n,category:'公司庫存',orderUnit:'包'}),10,40,1,1,1,40);
+ for(const [n,status,deletedAt,custom]of [[0,'new',null,false],[1,'picking',null,false],[2,'cancelled',null,false],[3,'new','2026-12-01',false],[4,'new',null,true]])local.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run('o'+n,'r'+n,JSON.stringify({status,deletedAt,items:Array.from({length:80},(_,i)=>({id:'q'+i,qty:2,custom}))}),1);
+ const adapter=wrap(local),queries=[],observed={...adapter,prepare(q){queries.push(q);return adapter.prepare(q);}};
+ const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),first=await stockOverview(observed,today);
+ assert.equal(first.products.length,80);assert(first.products.every(p=>p.reserved===4&&p.physical===14));
+ const balances=queries.find(q=>q.includes(' AS reserved FROM inventory'));
+ const plan=local.prepare('EXPLAIN QUERY PLAN '+balances).all().map(r=>r.detail);
+ assert.equal(plan.filter(s=>/(?:SCAN|SEARCH) o\b/.test(s)).length,1,JSON.stringify(plan));assert(plan.some(s=>s.includes('MATERIALIZE reserves')));
+ const original=local.prepare('SELECT * FROM stock_events ORDER BY id').all();assert.equal(original.length,80);
+ await stockOverview(observed,today);assert.deepEqual(local.prepare('SELECT * FROM stock_events ORDER BY id').all(),original);
+});
 const sql=new DatabaseSync(':memory:');for(const name of readdirSync('../hosting/drizzle').filter(n=>n.endsWith('.sql')).sort())sql.exec(readFileSync('../hosting/drizzle/'+name,'utf8'));
 const db=wrap(sql),backupSql=new DatabaseSync(':memory:');backupSql.exec(readFileSync('backup-schema.sql','utf8'));const backups=wrap(backupSql);
 sql.prepare('INSERT INTO inventory VALUES(?,?,?,?,?,?,?,?)').run('p1',JSON.stringify({id:'p1',name:"測試'商品",category:'公司庫存',storage:'乾貨',type:'其他',displayNumber:1}),20,50,1,1,1,40);
@@ -30,6 +45,15 @@ sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(order.id,'request-p
 async function request(path,body,auth=token){const r=await handleBackstage(new Request('https://api.example.test/api/'+path,{method:'PATCH',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(body)}),db,config);return {status:r.status,body:await r.json()};}
 
 test('完整備份可在空資料庫還原，包含白名單但不包含登入憑證',async()=>{const snapshot=await snapshotDatabase(db),restored=new DatabaseSync(':memory:');restored.exec(snapshotToSql(snapshot));assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM staff_members').get().n,1);assert.equal(restored.prepare('SELECT stock FROM inventory').get().stock,20);assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM api_grants').get().n,0);assert.equal(restored.prepare('SELECT body FROM order_records').get().body,JSON.stringify(order));});
+test('額度中斷留下的舊備份不得繼續顯示執行中，重新備份仍完成校驗',async()=>{
+ const local=new DatabaseSync(':memory:');local.exec(readFileSync('backup-schema.sql','utf8'));
+ local.prepare('INSERT INTO backup_runs(id,started_at,status) VALUES(?,?,?)').run('abandoned',new Date(Date.now()-3600000).toISOString(),'running');
+ local.prepare('INSERT INTO backup_chunks VALUES(?,?,?)').run('abandoned',0,'incomplete');
+ const result=await createBackup(db,wrap(local));assert(result.sha256);
+ assert.equal(local.prepare('SELECT status FROM backup_runs WHERE id=?').get('abandoned').status,'failed');
+ assert.equal(local.prepare('SELECT COUNT(*) n FROM backup_chunks WHERE backup_id=?').get('abandoned').n,0);
+ assert.equal((await readBackup(wrap(local),result.id)).format,'fuyuan-d1-snapshot');
+});
 test('每日備份驗證校驗碼；資料被破壞時拒絕下載還原',async()=>{const result=await createBackup(db,backups);assert.equal((await readBackup(backups,result.id)).tables.inventory.rows.length,1);backupSql.prepare('UPDATE backup_chunks SET body=? WHERE backup_id=? AND part=0').run('tampered',result.id);await assert.rejects(readBackup(backups,result.id),/校驗碼/);});
 test('永久刪除清除關聯帳款及舊備份，保留其他訂單並防止重送',async()=>{
  const body={action:'purge',revision:1,confirmPermanent:true};
