@@ -346,7 +346,7 @@
   <script src="/cloud-sync.js" data-staff-session="true"></script>
   <script type="module">
     import {accountSummaryMarkup,orderMonth,showPaymentReminder} from "./assets/partner-account-ui.js?v=attendance-award-20261130";
-    import {EXTRA_FEES,isExtraFee,extraFeeItems,requireRentAmount,requireRentalDetails,rentalItemName,RENT_LOCATIONS,defaultRentalDate,optionalRentAmount} from "./assets/extra-fees.js?v=two-rentals-20261130";
+    import {EXTRA_FEES,isExtraFee,extraFeeItems,requireRentAmount,requireRentalDetails,rentalItemName,RENT_LOCATIONS,defaultRentalDate,optionalRentAmount} from "./assets/extra-fees.js?v=electricity-20261201-two-rentals-20261130";
     import {receiptShareGroups,receiptSections,formatOrderTime} from "./assets/receipt-share.js?v=weekday-20261129";
     import {shippedQuantity,plannedQuantity} from "./assets/fulfillment.js?v=pick-separate-20261130";
     import {orderLabel,sourceLabel,sourceClass} from "/order-display.js";
@@ -385,7 +385,7 @@
     const state = loadState();
     let standardCart = {};
     let customCart = [];
-    let feeAmounts={rent:"",rentName:"",rentDate:"",rent2:"",rent2Name:"",rent2Date:""};
+    let feeAmounts={rent:"",rentName:"",rentDate:"",rent2:"",rent2Name:"",rent2Date:"",electricity:""};
     let pendingOrder = null;
     let inventoryKeyword = "";
 
@@ -547,7 +547,7 @@
       renderSupplyTabs();
       document.querySelector('.staff-search-tools').hidden=activeSupply==='fees';
       if(activeSupply==='fees'){for(const key of ['rent','rent2'])if(Number(feeAmounts[key])>0&&!feeAmounts[key+'Date'])feeAmounts[key+'Date']=defaultRentalDate();
-        document.getElementById('productList').innerHTML=`<section class="staff-list"><div class="staff-list-heading"><h2>額外費用</h2><span>金額以元為單位</span></div><div class="extra-fee-fields">${renderRentalBlock('rent')}${renderRentalBlock('rent2')}</div></section>`;
+        document.getElementById('productList').innerHTML=`<section class="staff-list"><div class="staff-list-heading"><h2>額外費用</h2><span>金額以元為單位</span></div><div class="extra-fee-fields">${renderRentalBlock('rent')}${renderRentalBlock('rent2')}<section class="rental-slot"><label>電費金額（選填）<input type="number" min="0" max="100000000" step="1" inputmode="numeric" data-fee-amount="electricity" value="${attrText(feeAmounts.electricity||'')}" placeholder="沒有電費可留空" aria-label="電費金額（元）"></label></section></div></section>`;
         updateTotal();return;
       }
       const list=visibleProducts(),source=document.querySelector('.supply-tab.active span')?.textContent||'商品';
@@ -766,7 +766,7 @@
       document.getElementById("customerNote").value="";
       standardCart={};
       document.querySelectorAll("[data-qty]").forEach(i=>i.value=0);
-      customCart=[];feeAmounts={rent:"",rentName:"",rentDate:"",rent2:"",rent2Name:"",rent2Date:""};
+      customCart=[];feeAmounts={rent:"",rentName:"",rentDate:"",rent2:"",rent2Name:"",rent2Date:"",electricity:""};
       document.querySelectorAll('[data-fee-amount],[data-rent-detail]').forEach(input=>input.value='');for(const id of ['rentalDetails','rentalDetails2']){const details=document.getElementById(id);if(details)details.hidden=true;}
       renderCustomList();
       updateTotal();

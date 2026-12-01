@@ -248,3 +248,17 @@ test('員工帳款API連動後台出攤登記，全勤獎金只回傳本人摘�
  const get=auth=>handleBackstage(new Request('https://api.example.test/api/staff/account-summary?month=2026-11',{headers:{Authorization:'Bearer '+auth}}),db,config);
  const result=await get(staffToken);assert.equal(result.status,200);const summary=await result.json();assert.equal(summary.bonus.attendance.awardCents,200000);assert.equal(summary.bonus.attendance.workDays,30);assert.equal(summary.bonus.totalAwardCents,summary.bonus.awardCents+200000);assert.equal(summary.bonus.attendance.days,undefined);assert.equal((await(await get(token)).json()).bonus.attendance.awardCents,0);
 });
+
+
+test('直接核對收款一次完成，電費同步扣抵，重送及版本衝突不重複記帳',async()=>{
+ const post=async(path,body,auth=token)=>handleBackstage(new Request('https://api.example.test/api/'+path,{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(body)}),db,config);
+ const placed=await post('orders',{requestId:crypto.randomUUID(),channel:'order',name:'直接收款測試',rentAmount:0,items:[{id:'fee-electricity',name:'電費',custom:true,qty:1,price:2500,unit:'筆'}]},staffToken);assert.equal(placed.status,201);const receipt=await placed.json(),order=JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(receipt.id).body);assert.equal(order.items[0].category,'額外費用');
+ const revision=()=>sql.prepare("SELECT revision FROM billing_state WHERE id='main'").get().revision,body={requestId:crypto.randomUUID(),revision:revision(),person:{name:order.name,phone:''},date:order.createdAt.slice(0,10),rent:0,utilities:0,manualItems:[],marketPrices:{},orderRevisions:[{id:order.id,revision:order.revision}]};
+ // Date is Taiwan order date, including midnight boundaries.
+ body.date=new Date(order.createdAt).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+ const before=sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n;assert.equal((await post('admin/billing/collect',body,staffToken)).status,401);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n,before);
+ const received=await post('admin/billing/collect',body);assert.equal(received.status,200);const bill=await received.json();assert(bill.paidAt);assert.equal(bill.payableCents,250000);assert.equal(bill.lines.filter(i=>i.id==='fee-electricity').length,1);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n,before+1);
+ assert.equal((await post('admin/billing/collect',body)).status,409);assert.equal((await post('admin/billing/collect',{...body,revision:revision()})).status,409);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n,before+1);
+ const mine=await handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config);const result=(await mine.json()).find(o=>o.id===order.id);assert.equal(result.paymentStatus,'paid');assert.equal(result.status,'new');
+ const summary=await handleBackstage(new Request('https://api.example.test/api/staff/account-summary?month='+body.date.slice(0,7),{headers:{Authorization:'Bearer '+staffToken}}),db,config);assert((await summary.json()).electricity.paidCents>=250000);
+});

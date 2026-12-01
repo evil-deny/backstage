@@ -1,10 +1,10 @@
-export const EXTRA_FEES=[{id:'fee-rent',key:'rent',name:'租金位子'},{id:'fee-rent-2',key:'rent2',name:'租金位子（二）'}];
-const SUPPORTED_FEES=[...EXTRA_FEES,{id:'fee-electricity',key:'electricity',name:'電費'}];
+export const EXTRA_FEES=[{id:'fee-rent',key:'rent',name:'租金位子'},{id:'fee-rent-2',key:'rent2',name:'租金位子（二）'},{id:'fee-electricity',key:'electricity',name:'電費'}];
+const SUPPORTED_FEES=EXTRA_FEES;
 export const RENT_LOCATIONS=['景美','竹北','木柵','內壢','湖口','龍潭','泰山','鳳凰','樹林','南京','竹南','鶯歌','溪州'];
 export const isExtraFee=item=>SUPPORTED_FEES.some(f=>f.id===item.id);
 const invalid=()=>{throw Object.assign(Error('額外費用請輸入 0 至 100000000 元的整數金額，每項固定一筆'),{status:400});};
 export function extraFeeItems(amounts){
- return EXTRA_FEES.flatMap(f=>{const raw=amounts[f.key];if(raw===''||raw===undefined)return [];const price=Number(raw);if(!Number.isSafeInteger(price)||price<0||price>100000000)invalid();return price?[{id:f.id,name:f.name,price,qty:1,unit:'筆',category:'額外費用',custom:true,fee:true,rental:{name:amounts[f.key+'Name']||'',date:amounts[f.key+'Date']||''}}]:[];});
+ return EXTRA_FEES.flatMap(f=>{const raw=amounts[f.key];if(raw===''||raw===undefined)return [];const price=Number(raw);if(!Number.isSafeInteger(price)||price<0||price>100000000)invalid();return price?[{id:f.id,name:f.name,price,qty:1,unit:'筆',category:'額外費用',custom:true,fee:true,...(f.key==='electricity'?{}:{rental:{name:amounts[f.key+'Name']||'',date:amounts[f.key+'Date']||''}})}]:[];});
 }
 export function validateExtraFee(item){
  const f=SUPPORTED_FEES.find(f=>f.id===item.id);if(!f)return null;

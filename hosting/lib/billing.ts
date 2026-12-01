@@ -15,13 +15,13 @@ export async function billingAction(db:D1Database,path:string,method:string,b:an
  const id=typeof b.requestId==='string'&&/^[a-zA-Z0-9-]{8,100}$/.test(b.requestId)?b.requestId:fail(400,'請提供有效結帳操作編號');
  const guard=crypto.randomUUID(),statements=[db.prepare("UPDATE billing_state SET revision=revision+1 WHERE id='main' AND revision=?").bind(data.revision),db.prepare('INSERT INTO mutation_guards(id,ok) VALUES(?,changes())').bind(guard)];
  let bill:any;
- if(path==='/api/admin/billing'){
+ if(path==='/api/admin/billing'||path==='/api/admin/billing/collect'){
   if(data.removedPersonKeys.includes(personKey(b.person)))fail(409,'這位批發人已永久從名單移除');
   if(data.deletedPeople.some(p=>p.key===personKey(b.person)))fail(409,'這位批發人已刪除，請先還原');
   if(data.bills.some(i=>i.id===id))fail(409,'此結帳單已建立，請重新整理查看');
   const current=orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(b.person)).map(o=>({id:o.id,revision:o.revision})).sort((a,b)=>a.id.localeCompare(b.id));
   if(!Array.isArray(b.orderRevisions)||b.orderRevisions.some((o:any)=>!o||typeof o.id!=='string'||!Number.isSafeInteger(o.revision))||JSON.stringify([...b.orderRevisions].sort((a,b)=>String(a.id).localeCompare(String(b.id))))!==JSON.stringify(current))fail(409,'這位批發人的訂單或退貨已更新，請重新整理再確認金額');
-  bill={...buildBill(b,orders,products,data.bills,data.manualReturns),id,createdAt:new Date().toISOString(),paidAt:null};bill.accountEmails=billAccountEmails(bill,orders,memberEmails);
+  bill={...buildBill(b,orders,products,data.bills,data.manualReturns),id,createdAt:new Date().toISOString(),paidAt:path.endsWith('/collect')?new Date().toISOString():null};bill.accountEmails=billAccountEmails(bill,orders,memberEmails);
   // Check every relevant order snapshot: returns and shipping can race with checkout.
   for(const o of orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(bill.person))){
    statements.push(db.prepare('INSERT INTO mutation_guards(id,ok) SELECT ?,COUNT(*) FROM order_records WHERE id=? AND revision=?').bind(guard+o.id,o.id,o.revision));
