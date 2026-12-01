@@ -244,9 +244,9 @@ test('待出貨先結帳可收款，少出貨差額與退貨分開抵扣且不�
 
 test('員工帳款API連動後台出攤登記，全勤獎金只回傳本人摘要並納入合計',async()=>{
  const o={id:'attendance-summary-order',name:'全勤帳款測試',phone:'',orderedBy:'staff@example.test',channel:'order',createdAt:'2026-11-02T00:00:00Z',status:'new',total:180000,items:[{id:'custom-attendance',custom:true,qty:1,price:180000,category:'公司庫存'}],returns:[],revision:1};sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(o.id,'request-attendance-summary',JSON.stringify(o),1);
- const days=Object.fromEntries(Array.from({length:30},(_,i)=>['2026-11-'+String(i+1).padStart(2,'0'),'work'])),key=JSON.stringify([o.name,'']);sql.prepare('INSERT INTO bonus_attendance VALUES(?,?,?)').run(key,JSON.stringify({key,person:{name:o.name,phone:''},days}),1);
+ const days=Object.fromEntries(Array.from({length:22},(_,i)=>['2026-11-'+String(i+1).padStart(2,'0'),'work'])),key=JSON.stringify([o.name,'']);sql.prepare('INSERT INTO bonus_attendance VALUES(?,?,?)').run(key,JSON.stringify({key,person:{name:o.name,phone:''},days}),1);
  const get=auth=>handleBackstage(new Request('https://api.example.test/api/staff/account-summary?month=2026-11',{headers:{Authorization:'Bearer '+auth}}),db,config);
- const result=await get(staffToken);assert.equal(result.status,200);const summary=await result.json();assert.equal(summary.bonus.attendance.awardCents,200000);assert.equal(summary.bonus.attendance.workDays,30);assert.equal(summary.bonus.totalAwardCents,summary.bonus.awardCents+200000);assert.equal(summary.bonus.attendance.days,undefined);assert.equal((await(await get(token)).json()).bonus.attendance.awardCents,0);
+ const result=await get(staffToken);assert.equal(result.status,200);const summary=await result.json();assert.equal(summary.bonus.attendance.awardCents,200000);assert.equal(summary.bonus.attendance.workDays,22);assert.equal(summary.bonus.totalAwardCents,summary.bonus.awardCents+200000);assert.equal(summary.bonus.attendance.days,undefined);assert.equal((await(await get(token)).json()).bonus.attendance.awardCents,0);
 });
 
 

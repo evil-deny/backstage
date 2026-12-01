@@ -43,8 +43,6 @@ export function attendanceCalendar(month){
 }
 export function attendanceProgress(month,days={}){
  const dates=attendanceCalendar(month),workDays=dates.filter(d=>days[d]==='work').length,missing=dates.filter(d=>!['work','rest'].includes(days[d])).length;
- const groups=[];for(const date of dates){if(!groups.length||new Date(date+'T00:00:00Z').getUTCDay()===1)groups.push([]);groups.at(-1).push(date);}
- const weeks=groups.map(week=>{const rest=week.filter(d=>days[d]==='rest').length,missing=week.filter(d=>!['work','rest'].includes(days[d])).length;return {from:week[0],to:week.at(-1),rest,missing,passed:missing===0&&rest<=2};});
- const qualified=missing===0&&workDays>=22&&weeks.every(w=>w.passed);
- return {workDays,missing,weeks,qualified,awardCents:qualified?200000:0,status:missing?'待完成登記':qualified?'符合全勤':'未符合全勤'};
+ const qualified=workDays>=22;
+ return {workDays,missing,weeks:[],qualified,awardCents:qualified?200000:0,status:qualified?'符合全勤':`尚差 ${22-workDays} 天`};
 }

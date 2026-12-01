@@ -33,13 +33,13 @@ test('頁面讀取月份、顯示達標明細與 CSV，錯誤日期停用匯出'
 });
 
 
-test('全勤只檢查當月，滿22天且每週最多休兩天；跨月未登記不阻擋',()=>{
+test('全勤僅看當月出攤至少22天，休息或未登記不影響達標',()=>{
  const dates=attendanceCalendar('2026-11');assert.equal(dates.length,30);assert.equal(dates[0],'2026-11-01');assert.equal(dates.at(-1),'2026-11-30');
- const days=Object.fromEntries(dates.map(date=>[date,new Date(date+'T00:00:00Z').getUTCDay()%6===0?'rest':'work']));let result=attendanceProgress('2026-11',days);assert.equal(result.workDays,21);assert.equal(result.qualified,false);
- days['2026-11-01']='work';result=attendanceProgress('2026-11',days);assert.equal(result.workDays,22);assert.equal(result.awardCents,200000);assert.equal(result.missing,0);assert.deepEqual(result.weeks.map(w=>[w.from,w.to]),[['2026-11-01','2026-11-01'],['2026-11-02','2026-11-08'],['2026-11-09','2026-11-15'],['2026-11-16','2026-11-22'],['2026-11-23','2026-11-29'],['2026-11-30','2026-11-30']]);
- const screenshot=Object.fromEntries(dates.map(date=>[date,'work']));assert.equal(attendanceProgress('2026-11',screenshot).awardCents,200000);screenshot['2026-10-28']='rest';assert.equal(attendanceProgress('2026-11',screenshot).workDays,30);
- const missing={...days};delete missing['2026-11-15'];assert.equal(attendanceProgress('2026-11',missing).status,'待完成登記');assert.equal(attendanceProgress('2026-11',missing).awardCents,0);
- const overRest={...days,'2026-11-02':'rest','2026-11-07':'work','2026-11-03':'rest','2026-11-08':'work','2026-11-04':'rest','2026-11-14':'work','2026-11-15':'work'};assert(attendanceProgress('2026-11',overRest).workDays>=22);assert.equal(attendanceProgress('2026-11',overRest).qualified,false);
+ const days=Object.fromEntries(dates.slice(0,21).map(date=>[date,'work']));assert.equal(attendanceProgress('2026-11',days).awardCents,0);assert.equal(attendanceProgress('2026-11',days).status,'尚差 1 天');
+ days['2026-11-22']='work';let result=attendanceProgress('2026-11',days);assert.equal(result.workDays,22);assert.equal(result.missing,8);assert.equal(result.qualified,true);assert.equal(result.awardCents,200000);
+ for(const date of dates.slice(22))days[date]='rest';assert.equal(attendanceProgress('2026-11',days).awardCents,200000);
+ const crowdedRest=Object.fromEntries(dates.map((date,i)=>[date,i<8?'rest':'work']));assert.equal(attendanceProgress('2026-11',crowdedRest).awardCents,200000);
+ const screenshot=Object.fromEntries(dates.map(date=>[date,'work']));screenshot['2026-10-28']='work';assert.equal(attendanceProgress('2026-11',screenshot).workDays,30);assert.equal(attendanceProgress('2026-11',screenshot).awardCents,200000);
  assert.equal(attendanceCalendar('2028-02').length,29);assert.equal(attendanceCalendar('2027-02').length,28);
 });
 

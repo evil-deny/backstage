@@ -1,4 +1,4 @@
-import {initBonus} from './bonus-ui.js?v=month-only-20261130';
+import {initBonus} from './bonus-ui.js?v=attendance-22-days-20261201';
 import {shippedQuantity} from './fulfillment.js';
 import {initDailySummary} from './daily-summary-ui.js?v=two-columns-20261130';
 import {initBackups} from './backup-ui.js?v=purge-20261125';

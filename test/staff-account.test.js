@@ -31,5 +31,5 @@ test('本人全勤加上補貨獎金，跨名稱只算一次且不取其他帳�
  assert.equal(staffAccountSummary(email,[own],[],settings,'2026-12',[],attendance).bonus.attendance.awardCents,0);
  const duplicated=staffAccountSummary(email,[own,order('renamed',{name:'乙'})],[],settings,'2026-11',[],attendance);assert.equal(duplicated.bonus.attendance.awardCents,200000);
  const ambiguous=staffAccountSummary(email,[own,order('same-person',{orderedBy:'other@example.test'})],[],settings,'2026-11',[],attendance);assert.equal(ambiguous.bonus.attendance.awardCents,0);
- const missing={...days};delete missing['2026-11-01'];assert.equal(staffAccountSummary(email,[own],[],settings,'2026-11',[],[{...attendance[0],days:missing}]).bonus.attendance.awardCents,0);
+ const missing={...days};delete missing['2026-11-01'];assert.equal(staffAccountSummary(email,[own],[],settings,'2026-11',[],[{...attendance[0],days:missing}]).bonus.attendance.awardCents,200000);
 });
