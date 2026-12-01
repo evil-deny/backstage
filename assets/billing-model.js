@@ -4,7 +4,7 @@ export const billingDay=iso=>new Date(iso).toLocaleDateString('sv-SE',{timeZone:
 export const personKey=p=>JSON.stringify([String(p?.name??'').trim(),String(p?.phone??'').replace(/[\s-]/g,'')]);
 const invalid=message=>{throw Object.assign(new Error(message),{status:400});};
 export function cents(value){if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>1e8||Math.abs(value*100-Math.round(value*100))>0.00001)invalid('金額請填寫非負數，最多兩位小數');return Math.round(value*100);}
-export const billingQuantity=(order,item)=>['new','picking'].includes(order.status)?item.qty:shippedQuantity(item);
+export const billingQuantity=(order,item)=>(order.shortagePolicy==='backorder'||['new','picking'].includes(order.status))?item.qty:shippedQuantity(item);
 export function billOrders(orders,bills,person,date){const claimed=new Set(bills.flatMap(b=>b.orders.map(o=>o.id)));return orders.filter(o=>o.channel==='order'&&!o.deletedAt&&['new','picking','shipped','returned'].includes(o.status)&&personKey(o)===personKey(person)&&billingDay(o.createdAt)===date&&!claimed.has(o.id));}
 export function returnCredits(orders,bills,person,currentLines=[],manualReturns=[]){
  const prices=new Map([...bills.flatMap(b=>b.lines),...currentLines].map(i=>[JSON.stringify([i.orderId,i.id]),i]));
@@ -16,7 +16,7 @@ export function returnCredits(orders,bills,person,currentLines=[],manualReturns=
  }
  // A bill created before shipping keeps its agreed quantity. Unshipped goods become a separate credit.
  for(const bill of bills.filter(b=>personKey(b.person)===personKey(person)))for(const ref of bill.orders.filter(r=>['new','picking'].includes(r.status))){
-  const order=orders.find(o=>o.id===ref.id&&['shipped','returned'].includes(o.status));if(!order)continue;
+  const order=orders.find(o=>o.id===ref.id&&o.shortagePolicy!=='backorder'&&['shipped','returned'].includes(o.status));if(!order)continue;
   for(const line of bill.lines.filter(i=>i.orderId===order.id)){
    const item=order.items.find(i=>i.id===line.id);if(!item)continue;
    const qty=Number(Math.max(0,line.qty-shippedQuantity(item)).toFixed(3));if(!qty)continue;

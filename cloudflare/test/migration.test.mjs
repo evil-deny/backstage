@@ -105,7 +105,7 @@ test('帳號大名依實際登入信箱保存，跨裝置讀取，不能指定�
  const invalid=structuredClone(snapshot);delete invalid.tables.staff_profiles;assert.throws(()=>snapshotToSql(invalid),/staff_profiles/);
 });
 
-test('訂購五件預設未勾選，實出三件只收三件，釋放庫存且退貨不超過三件',async()=>{
+test('訂購五件實出三件仍保留原貨款，列缺貨待補且退貨不超過實出量',async()=>{
  const post=async b=>handleBackstage(new Request('https://api.example.test/api/orders',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+staffToken},body:JSON.stringify(b)}),db,config);
  const result=await post({requestId:crypto.randomUUID(),channel:'order',name:'部分出貨測試',phone:'',rentAmount:0,items:[{id:'p1',qty:5,price:40,unit:'件'}]});assert.equal(result.status,201);const placed=await result.json(),path='staff/orders/'+placed.id;
  let current=JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(placed.id).body);
@@ -115,10 +115,10 @@ test('訂購五件預設未勾選，實出三件只收三件，釋放庫存且�
  // Fresh GET, rather than browser state, retains the saved shipping quantity.
  const reload=await handleBackstage(new Request('https://api.example.test/api/staff/orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config);assert.equal((await reload.json()).find(o=>o.id===placed.id).items[0].pickQty,3);
  assert.equal((await request(path,{action:'ship',revision:2,shipQuantities:[{id:'p1',qty:6}]},staffToken)).status,400);
- const shipped=await request(path,{action:'ship',revision:2,shipQuantities:[{id:'p1',qty:3}]},staffToken);assert.equal(shipped.status,200);assert.equal(shipped.body.items[0].qty,5);assert.equal(shipped.body.items[0].shippedQty,3);assert.equal(shipped.body.total,120);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,17);
+ const shipped=await request(path,{action:'ship',revision:2,shipQuantities:[{id:'p1',qty:3}]},staffToken);assert.equal(shipped.status,200);assert.equal(shipped.body.items[0].qty,5);assert.equal(shipped.body.items[0].shippedQty,3);assert.equal(shipped.body.total,200);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,17);
  assert.equal((await request(path,{action:'ship',revision:2,shipQuantities:[{id:'p1',qty:3}]},staffToken)).status,409);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,17);
  const {buildBill,billingDay,returnCredits}=await import('../../assets/billing-model.js');const {analyze}=await import('../../assets/metrics.js');const {summarizeDaily}=await import('../../assets/daily-summary-model.js');
- const bill=buildBill({person:{name:'部分出貨測試',phone:''},date:billingDay(shipped.body.createdAt),rent:0,utilities:0,manualItems:[],marketPrices:{}},[shipped.body],[],[],[]);assert.equal(bill.lines[0].qty,3);assert.equal(bill.payableCents,12000);assert.equal(analyze([shipped.body]).qty,3);
+ const bill=buildBill({person:{name:'部分出貨測試',phone:''},date:billingDay(shipped.body.createdAt),rent:0,utilities:0,manualItems:[],marketPrices:{}},[shipped.body],[],[],[]);assert.equal(bill.lines[0].qty,5);assert.equal(bill.payableCents,20000);assert.equal(analyze([shipped.body]).qty,3);
  const summary=summarizeDaily([shipped.body],[],[],{date:billingDay(shipped.body.createdAt)});assert.equal(summary.rows[0].qty,5);assert.equal(summary.rows[0].shippedQty,3);
  assert.equal((await request(path,{action:'return',revision:3,items:[{id:'p1',qty:4}]},staffToken)).status,400);
  const returned=await request(path,{action:'return',revision:3,items:[{id:'p1',qty:1}]},staffToken);assert.equal(returned.status,200);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,18);assert.equal(analyze([returned.body]).revenue,80);assert.equal(returnCredits([returned.body],[{...bill,id:'test-bill'}],bill.person)[0].amountCents,4000);
@@ -178,8 +178,8 @@ test('揀貨勾選與數量獨立保存；未勾選不出貨不計費，解除�
  r=await request(path,{action:'pick',revision:2,itemId:'p1',qty:3,picked:true},staffToken);assert.equal(r.body.items[0].picked,true);assert.equal(r.body.status,'picking');
  r=await request(path,{action:'pick',revision:3,itemId:'p1',qty:3,picked:false},staffToken);assert.equal(r.body.items[0].pickQty,3);assert.equal(r.body.items[0].picked,false);
  r=await request(path,{action:'pick',revision:4,itemId:'p1',picked:true},staffToken);assert.equal(r.body.items[0].pickQty,3);assert.equal(r.body.items[0].picked,true);
- r=await request(path,{action:'ship',revision:5},staffToken);assert.equal(r.status,200);assert.equal(r.body.items[0].shippedQty,3);assert.equal(r.body.items[1].shippedQty,0);assert.equal(r.body.total,120);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,17);
- const {buildBill,billingDay}=await import('../../assets/billing-model.js');const bill=buildBill({person:{name:'勾選測試',phone:''},date:billingDay(r.body.createdAt),rent:0,utilities:0,manualItems:[],marketPrices:{}},[r.body],[],[],[]);assert.equal(bill.payableCents,12000);assert.equal(bill.lines.length,1);
+ r=await request(path,{action:'ship',revision:5},staffToken);assert.equal(r.status,200);assert.equal(r.body.items[0].shippedQty,3);assert.equal(r.body.items[1].shippedQty,0);assert.equal(r.body.total,300);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,17);
+ const {buildBill,billingDay}=await import('../../assets/billing-model.js');const bill=buildBill({person:{name:'勾選測試',phone:''},date:billingDay(r.body.createdAt),rent:0,utilities:0,manualItems:[],marketPrices:{}},[r.body],[],[],[]);assert.equal(bill.payableCents,30000);assert.equal(bill.lines.length,2);
 });
 
 
@@ -219,7 +219,7 @@ test('第二個租金選填，兩個位子獨立保存與計價，不允許漏�
 });
 
 
-test('待出貨先結帳可收款，少出貨差額與退貨分開抵扣且不重複',async()=>{
+test('待出貨收款後新缺貨不抵扣，舊版差額與退貨仍正確抵扣',async()=>{
  const {returnCredits,buildBill}=await import('../../assets/billing-model.js');
  const order={id:'early-bill-order',name:'提前結帳測試',phone:'',orderedBy:'staff@example.test',channel:'order',createdAt:'2026-11-30T00:00:00Z',status:'new',total:550,items:[{id:'custom-short',name:'測試商品',custom:true,qty:5,pickQty:5,picked:false,price:100,unit:'包'},{id:'custom-zero',name:'缺貨商品',custom:true,qty:1,pickQty:1,picked:false,price:50,unit:'包'}],returns:[],revision:1};
  sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(order.id,'request-early-bill',JSON.stringify(order),1);
@@ -231,13 +231,13 @@ test('待出貨先結帳可收款，少出貨差額與退貨分開抵扣且不�
  const mine=await handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config);const own=(await mine.json()).find(o=>o.id===order.id);assert.equal(own.paymentStatus,'paid');assert.equal(own.status,'new');
  assert.equal((await post('',{...input,revision:revision(),requestId:crypto.randomUUID()})).status,400);
  const shipped=await request('staff/orders/'+order.id,{action:'ship',revision:1,shipQuantities:[{id:'custom-short',qty:3},{id:'custom-zero',qty:0}]},staffToken);assert.equal(shipped.status,200);
- let credits=returnCredits([shipped.body],[bill],input.person);assert.equal(credits.reduce((s,c)=>s+c.remainingCents,0),25000);assert.equal(credits.length,2);assert(credits.every(c=>c.name.includes('少出貨差額')));
+ assert.deepEqual(returnCredits([shipped.body],[bill],input.person),[]);const legacyShipment={...shipped.body};delete legacyShipment.shortagePolicy;let credits=returnCredits([legacyShipment],[bill],input.person);assert.equal(credits.reduce((s,c)=>s+c.remainingCents,0),25000);assert.equal(credits.length,2);assert(credits.every(c=>c.name.includes('少出貨差額')));
  // An ordinary bill created after shipping must never generate a shortage credit.
- assert.deepEqual(returnCredits([shipped.body],[{...bill,orders:[{id:order.id,revision:2,status:'shipped'}]}],input.person),[]);
- const next=buildBill({...input,date:'2026-12-01',rent:100},[shipped.body],[],[bill]);assert.equal(next.creditCents,10000);assert.equal(next.payableCents,0);assert.equal(next.carryCents,15000);next.id='shortfall-applied';
- credits=returnCredits([shipped.body],[bill,next],input.person);assert.equal(credits.reduce((s,c)=>s+c.remainingCents,0),15000);
+ assert.deepEqual(returnCredits([legacyShipment],[{...bill,orders:[{id:order.id,revision:2,status:'shipped'}]}],input.person),[]);
+ const next=buildBill({...input,date:'2026-12-01',rent:100},[legacyShipment],[],[bill]);assert.equal(next.creditCents,10000);assert.equal(next.payableCents,0);assert.equal(next.carryCents,15000);next.id='shortfall-applied';
+ credits=returnCredits([legacyShipment],[bill,next],input.person);assert.equal(credits.reduce((s,c)=>s+c.remainingCents,0),15000);
  const returned=await request('staff/orders/'+order.id,{action:'return',revision:2,items:[{id:'custom-short',qty:1}]},staffToken);assert.equal(returned.status,200);
- credits=returnCredits([returned.body],[bill,next],input.person);assert.equal(credits.reduce((s,c)=>s+c.remainingCents,0),25000);assert.equal(credits.filter(c=>c.name.includes('少出貨差額')).reduce((s,c)=>s+c.amountCents,0),25000);
+ const legacyReturn={...returned.body};delete legacyReturn.shortagePolicy;credits=returnCredits([legacyReturn],[bill,next],input.person);assert.equal(credits.reduce((s,c)=>s+c.remainingCents,0),25000);assert.equal(credits.filter(c=>c.name.includes('少出貨差額')).reduce((s,c)=>s+c.amountCents,0),25000);
  assert.equal(JSON.parse(sql.prepare('SELECT body FROM billing_invoices WHERE id=?').get(bill.id).body).payableCents,55000);
 });
 
@@ -261,4 +261,16 @@ test('直接核對收款一次完成，電費同步扣抵，重送及版本衝�
  assert.equal((await post('admin/billing/collect',body)).status,409);assert.equal((await post('admin/billing/collect',{...body,revision:revision()})).status,409);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM billing_invoices').get().n,before+1);
  const mine=await handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config);const result=(await mine.json()).find(o=>o.id===order.id);assert.equal(result.paymentStatus,'paid');assert.equal(result.status,'new');
  const summary=await handleBackstage(new Request('https://api.example.test/api/staff/account-summary?month='+body.date.slice(0,7),{headers:{Authorization:'Bearer '+staffToken}}),db,config);assert((await summary.json()).electricity.paidCents>=250000);
+});
+
+
+test('缺貨保留貨款，補齊扣庫存且不可重複或超賣，實際退貨仍可抵扣',async()=>{
+ const {shortageItems}=await import('../../assets/fulfillment.js'),{buildBill,billingDay,returnCredits}=await import('../../assets/billing-model.js');
+ const posted=await handleBackstage(new Request('https://api.example.test/api/orders',{method:'POST',headers:{Authorization:'Bearer '+staffToken,'Content-Type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),channel:'order',name:'補貨測試',rentAmount:0,items:[{id:'p1',qty:5,price:40,unit:'件'}]})}),db,config);assert.equal(posted.status,201);const placed=await posted.json(),path='staff/orders/'+placed.id,initialStock=sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p1').stock;
+ const shipped=await request(path,{action:'ship',revision:1,shipQuantities:[{id:'p1',qty:3}]},staffToken);assert.equal(shipped.status,200);assert.equal(shipped.body.total,200);assert.equal(shortageItems(shipped.body)[0].qty,2);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p1').stock,initialStock+2);
+ const input={person:{name:'補貨測試',phone:''},date:billingDay(shipped.body.createdAt),rent:0,utilities:0,manualItems:[],marketPrices:{}};const bill={...buildBill(input,[shipped.body],[],[],[]),id:'backorder-invoice'};assert.equal(bill.payableCents,20000);assert.equal(bill.lines[0].qty,5);assert.deepEqual(returnCredits([shipped.body],[bill],input.person),[]);bill.paidAt='2026-12-01T00:00:00Z';sql.prepare('INSERT INTO billing_invoices VALUES(?,?)').run(bill.id,JSON.stringify(bill));sql.prepare('INSERT INTO billing_claims VALUES(?,?)').run(placed.id,bill.id);
+ sql.prepare('UPDATE inventory SET stock=1 WHERE id=?').run('p1');const blocked=await request(path,{action:'fulfillShortage',revision:2},staffToken);assert.equal(blocked.status,409);assert.equal(sql.prepare('SELECT revision FROM order_records WHERE id=?').get(placed.id).revision,2);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p1').stock,1);
+ sql.prepare('UPDATE inventory SET stock=? WHERE id=?').run(initialStock+2,'p1');const filled=await request(path,{action:'fulfillShortage',revision:2},staffToken);assert.equal(filled.status,200);assert.equal(filled.body.total,200);assert.equal(filled.body.items[0].shippedQty,5);assert.equal(JSON.parse(sql.prepare('SELECT body FROM billing_invoices WHERE id=?').get(bill.id).body).payableCents,20000);assert.equal(shortageItems(filled.body).length,0);assert.equal(filled.body.shortageCompletion.items[0].qty,2);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p1').stock,initialStock);
+ assert.equal((await request(path,{action:'fulfillShortage',revision:2},staffToken)).status,409);assert.equal((await request(path,{action:'fulfillShortage',revision:3},staffToken)).status,400);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p1').stock,initialStock);
+ const returned=await request(path,{action:'return',revision:3,items:[{id:'p1',qty:1}]},staffToken);assert.equal(returned.status,200);assert.equal(returnCredits([returned.body],[bill],input.person)[0].amountCents,4000);
 });
