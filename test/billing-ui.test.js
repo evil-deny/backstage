@@ -5,6 +5,20 @@ import {readFileSync} from 'node:fs';
 import {initBilling} from '../assets/billing-ui.js';
 import {buildBill} from '../assets/billing-model.js';
 import {billImageRows} from '../assets/billing-image.js';
+test('查看退貨明細切換正確人員並捲到明細，數量與包裝單位以斜線分隔',async()=>{
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),els=new Map(),events={};let task,scroll,focus;
+ for(const [,id]of html.matchAll(/id="([^"]+)"/g))els.set(id,{value:'',dataset:{},innerHTML:'',textContent:'',addEventListener(){},querySelectorAll:()=>[],scrollIntoView(options){scroll={id,options};},focus(options){focus={id,options};}});
+ globalThis.document={getElementById:id=>{assert(els.has(id),id);return els.get(id);},addEventListener:(type,fn)=>events[type]=fn};
+ const date='2026-12-02',orders=[{id:'refund-order',name:'小齊',phone:'',channel:'order',createdAt:date+'T00:00:00+08:00',status:'shipped',revision:1,items:[{id:'p1',name:'麵腸',qty:2,shippedQty:2,price:180,unit:'5斤'}],returns:[]}];
+ const bill={...buildBill({person:{name:'小齊',phone:''},date,marketPrices:{},manualItems:[],rent:0,utilities:0},orders,[],[],[]),id:'refund-bill'};
+ orders[0].returns.push({...orders[0].items[0],qty:1,returnedAt:date+'T01:00:00+08:00'});
+ try{const ui=initBilling({api:async()=>{throw Error('Read-only action');},ask:async()=>true,toast(){},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>{},run:fn=>(task=fn()),csv(){}});
+ ui.update({revision:0,bills:[bill],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});
+ events.click({target:{closest:()=>({dataset:{refundPerson:JSON.stringify(['小齊',''])}})}});await task;
+ assert.match(els.get('refundPersonTitle').textContent,/小齊 · 退貨抵扣明細/);assert.match(els.get('refundDetails').innerHTML,/<td>1 \/ 5斤<\/td>/);assert.match(els.get('refundDetails').innerHTML,/NT\$ 180/);
+ assert.equal(scroll.id,'refundDetailPanel');assert.deepEqual(scroll.options,{behavior:'smooth',block:'start'});assert.equal(focus.id,'refundPersonTitle');assert.equal(focus.options.preventScroll,true);
+ }finally{delete globalThis.document;}
+});
 test('收款移除額外加收欄位，租金與電費依訂單帶入且不重複計算',async()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),elements=new Map();for(const [,id]of html.matchAll(/id="([^"]+)"/g))elements.set(id,{value:'',dataset:{},innerHTML:'',textContent:'',disabled:false,addEventListener(type,fn){this['on'+type]=fn;},querySelectorAll:()=>[],showModal(){},close(){}});
  for(const id of ['billingName','billingPhone','billingPersonFields'])assert(!elements.has(id));
