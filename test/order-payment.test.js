@@ -17,6 +17,7 @@ test('缺貨待補明細保留原貨款與缺少數量，補齊後清除標示�
  order.items[0].shippedQty=1;context.renderOrders();assert.match(fields.ordersList.innerHTML,/缺貨待補 <strong>1<\/strong> \/ 板/);assert(fields.ordersList.innerHTML.includes('NT$ 420'));
  order.items.forEach(i=>i.shippedQty=i.qty);context.renderOrders();assert(!fields.ordersList.innerHTML.includes('缺貨待補'));assert(fields.ordersList.innerHTML.includes('已出貨'));
  delete order.shortagePolicy;order.items[0].shippedQty=0;context.renderOrders();assert(fields.ordersList.innerHTML.includes('<td>NT$ 0</td>'));assert(!fields.ordersList.innerHTML.includes('缺貨待補'));
+ order.status='cancelled';context.renderOrders();assert.match(fields.ordersList.innerHTML,/data-action="restoreCancelled"/);assert.match(fields.ordersList.innerHTML,/還原訂單/);order.deletedAt='now';context.renderOrders();assert(!fields.ordersList.innerHTML.includes('data-action="restoreCancelled"'));
 });
 test('後台付款與出貨分開，總覽有星期且無單號，付款不需先出貨',()=>{
  const src=readFileSync(new URL('../assets/backstage-app.js',import.meta.url),'utf8'),start=src.indexOf('function paymentBadge('),end=src.indexOf('function render(){',start),context={paidOrderIds:new Set(['paid','paid-archived']),esc:String,money:String,orderLabel:String,sourceLabel:()=>'',sourceClass:()=>'',status:{new:'待出貨',picking:'揀貨中',shipped:'已出貨',returned:'有退貨',cancelled:'已取消'}};vm.runInNewContext(src.slice(start,end),context);

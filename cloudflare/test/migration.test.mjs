@@ -43,7 +43,6 @@ for(const [t,email,provider]of [[token,'owner@example.test','google'],[staffToke
 const order={id:'FY-purge',channel:'order',name:'測試人',phone:'',note:'',createdAt:new Date().toISOString(),status:'cancelled',items:[],returns:[],total:0,market:false,revision:1,deletedAt:new Date().toISOString()};
 sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(order.id,'request-purge',JSON.stringify(order),1);
 async function request(path,body,auth=token){const r=await handleBackstage(new Request('https://api.example.test/api/'+path,{method:'PATCH',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(body)}),db,config);return {status:r.status,body:await r.json()};}
-
 test('完整備份可在空資料庫還原，包含白名單但不包含登入憑證',async()=>{const snapshot=await snapshotDatabase(db),restored=new DatabaseSync(':memory:');restored.exec(snapshotToSql(snapshot));assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM staff_members').get().n,1);assert.equal(restored.prepare('SELECT stock FROM inventory').get().stock,20);assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM api_grants').get().n,0);assert.equal(restored.prepare('SELECT body FROM order_records').get().body,JSON.stringify(order));});
 test('額度中斷留下的舊備份不得繼續顯示執行中，重新備份仍完成校驗',async()=>{
  const local=new DatabaseSync(':memory:');local.exec(readFileSync('backup-schema.sql','utf8'));
@@ -335,4 +334,18 @@ test('每日叫貨自動全數出貨；員工只准退麵腸，混入禁退商�
  for(const items of [[{id:'p9100',qty:1},{id:'p9102',qty:1}],[{id:'p9101',qty:1}]]){const denied=await request(path,{action:'return',revision:2,items},staffToken);assert.equal(denied.status,403);assert.equal(sql.prepare('SELECT revision FROM order_records WHERE id=?').get(order.id).revision,2);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p9100').stock,17);}
  const returned=await request(path,{action:'return',revision:2,items:[{id:'p9100',qty:1}]},staffToken);assert.equal(returned.status,200);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p9100').stock,18);assert.equal(returned.body.returns.length,1);
  const completed=await request(path,{action:'return',revision:3,items:[{id:'p9100',qty:2}]},staffToken);assert.equal(completed.status,200);assert(completed.body.returnClosedAt);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p9100').stock,20);
+});
+
+test('取消訂單限管理員還原，重新預留庫存且不重複扣，庫存不足整筆還原失敗',async()=>{
+ const id='p9200';sql.prepare('INSERT INTO inventory VALUES(?,?,?,?,?,?,?,?)').run(id,JSON.stringify({id,name:'還原測試',category:'公司庫存',orderUnit:'包',customerUnit:'包'}),5,40,1,1,1,40);
+ const original={id:'FY-restore-cancel',channel:'order',name:'還原測試',phone:'',createdAt:new Date().toISOString(),status:'cancelled',archivedAt:'earlier',paymentConfirmedAt:'paid-before-cancel',items:[{id,name:'還原測試',qty:3,unit:'包',price:30,picked:true,pickQty:2}],returns:[],total:90,revision:1};
+ sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(original.id,'restore-cancel-request',JSON.stringify(original),1);
+ const path='admin/orders/'+original.id;
+ assert.equal((await request('staff/orders/'+original.id,{action:'restoreCancelled',revision:1},staffToken)).status,403);
+ const restored=await request(path,{action:'restoreCancelled',revision:1});assert.equal(restored.status,200);assert.equal(restored.body.status,'new');assert.equal(restored.body.archivedAt,undefined);assert.equal(restored.body.items[0].picked,false);assert.equal(restored.body.items[0].pickQty,3);assert.equal(restored.body.total,90);assert.equal(restored.body.paymentConfirmedAt,original.paymentConfirmedAt);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get(id).stock,2);
+ assert.equal((await request(path,{action:'restoreCancelled',revision:1})).status,409);assert.equal((await request(path,{action:'restoreCancelled',revision:2})).status,400);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get(id).stock,2);
+ assert.equal((await request(path,{action:'cancel',revision:2})).status,200);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get(id).stock,5);
+ sql.prepare('UPDATE inventory SET stock=1 WHERE id=?').run(id);
+ const blocked=await request(path,{action:'restoreCancelled',revision:3});assert.equal(blocked.status,409);assert.match(blocked.body.error,/庫存不足/);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get(id).stock,1);assert.equal(sql.prepare('SELECT revision FROM order_records WHERE id=?').get(original.id).revision,3);
+ assert.equal(JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(original.id).body).status,'cancelled');
 });
