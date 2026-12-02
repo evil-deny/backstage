@@ -35,7 +35,12 @@ function render(){
  $('overviewMetrics').innerHTML=metric('淨銷售額',money(a.revenue),'已出貨金額扣除退貨')+metric('待出貨訂單',a.pending,'下單時已預留庫存')+metric('上架商品',visible,`共 ${products.length} 項商品`)+metric('低庫存提醒',low.length,'目前可售庫存 ≤ 10');
  $('topProducts').innerHTML=hot.length?hot.slice(0,5).map((r,i)=>`<div class="rank-row"><span class="rank">${String(i+1).padStart(2,'0')}</span><div><strong>${esc(r.name)}</strong><small>淨售 ${r.net} / ${esc(r.unit??'件')}</small><meter min="0" max="${hot[0].revenue||1}" value="${r.revenue}"></meter></div><b>${money(r.revenue)}</b></div>`).join(''):'<div class="empty">第一筆訂單出貨後，這裡會顯示熱銷商品。</div>';
  $('lowStock').innerHTML=low.slice(0,6).map(p=>`<div class="stock-row"><span>${esc(p.name)}<small>${esc(p.storage)} / ${esc(p.type)}</small></span><b class="badge amber">${p.stock} 件</b></div>`).join('')||'<div class="empty">庫存充足，沒有低庫存商品。</div>';
- $('recentOrders').innerHTML=orders.some(o=>!o.deletedAt)?orderTable(orders.filter(o=>!o.deletedAt).slice(0,6)):empty;renderProducts();renderOrders();renderAnalysis();
+ $('recentOrders').innerHTML=orders.some(o=>!o.deletedAt)?orderTable(orders.filter(o=>!o.deletedAt).slice(0,6)):empty;renderProducts();renderCompanyStock();renderOrders();renderAnalysis();
+}
+function renderCompanyStock(){
+ const keyword=$('companyStockSearch').value.trim().toLowerCase();
+ const list=products.filter(p=>!p.deletedAt&&String(p.category||'').includes('公司庫存')&&String(p.name).toLowerCase().includes(keyword));
+ $('companyStockRows').innerHTML=list.map(p=>`<tr><td><strong>${esc(p.name)}</strong></td><td class="company-stock-quantity">${p.stock===null?'<span class="muted">未設定</span>':`<strong>${esc(p.stock)}</strong><span> / 次</span>`}</td></tr>`).join('')||'<tr><td colspan="2" class="empty">沒有符合的公司庫存商品</td></tr>';
 }
 function renderProducts(){
  const keyword=$('productSearch').value.trim().toLowerCase(),filter=$('visibilityFilter').value,range=/^p?(\d+)\s*[-～~至]\s*p?(\d+)$/i.exec(keyword);
@@ -82,7 +87,8 @@ const backups=initBackups({api,run,toast,download});
 const billing=initBilling({api,ask,toast,getOrders:()=>orders,getProducts:()=>[...products,...deletedProducts],refresh,run,csv});
 async function renderStaff(){const data=await api('admin/staff');$('staffAdmins').textContent=data.admins.join('、');$('staffMembers').innerHTML=data.members.map(m=>`<div class="billing-record"><strong>${esc(m.email)}</strong><button class="danger-link" data-remove-staff="${esc(m.email)}">移除員工</button></div>`).join('')||'<p>尚未加入其他員工。</p>';}
 $('addStaff').onclick=()=>run(async()=>{const button=$('addStaff');button.disabled=true;try{await api('admin/staff','POST',{email:$('staffEmail').value});$('staffEmail').value='';await renderStaff();toast('已加入員工白名單');}finally{button.disabled=false;}});
-const views={bonus:['獎金累計','每天叫貨逐筆累計，查看每位批發人的達標進度。'],daily:['每日叫貨彙總','彙整當日所有夥伴叫貨，備貨數量一目了然。'],backups:['資料備份','每天自動保存，定期下載到自己的裝置。'],staff:['員工權限','管理可登入員工系統的 Google 信箱。'],billing:['批發結帳','依已出貨訂單結帳，填入時價單價並自動抵扣退貨。'],refunds:['退貨抵扣','查看退貨金額與下次結帳可抵扣的餘額。'],overview:['營運總覽','從每一份訂單，看見生意的變化。'],products:['商品管理','一份商品目錄，同步管理兩個訂購入口。'],orders:['訂單管理','從接單、出貨到退貨，掌握每一筆進度。'],analytics:['商品分析','把銷售紀錄，變成下一次備貨的依據。']};
+$('companyStockSearch').addEventListener('input',renderCompanyStock);
+const views={companyStock:['公司庫存','檢視商品可售庫存，數量以次計算。'],bonus:['獎金累計','每天叫貨逐筆累計，查看每位批發人的達標進度。'],daily:['每日叫貨彙總','彙整當日所有夥伴叫貨，備貨數量一目了然。'],backups:['資料備份','每天自動保存，定期下載到自己的裝置。'],staff:['員工權限','管理可登入員工系統的 Google 信箱。'],billing:['批發結帳','依已出貨訂單結帳，填入時價單價並自動抵扣退貨。'],refunds:['退貨抵扣','查看退貨金額與下次結帳可抵扣的餘額。'],overview:['營運總覽','從每一份訂單，看見生意的變化。'],products:['商品管理','一份商品目錄，同步管理兩個訂購入口。'],orders:['訂單管理','從接單、出貨到退貨，掌握每一筆進度。'],analytics:['商品分析','把銷售紀錄，變成下一次備貨的依據。']};
 document.addEventListener('click',e=>run(async()=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.view){view=b.dataset.view;for(const key of Object.keys(views))$(key+'View').hidden=key!==view;document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.dataset.view===view));[$('pageTitle').textContent,$('pageDescription').textContent]=views[view];if(view==='staff')await renderStaff();if(view==='backups')await backups.refresh();}
  if(b.dataset.removeStaff){if(!await ask('確定移除 '+b.dataset.removeStaff+' 的員工權限？'))return;await api('admin/staff/delete','POST',{email:b.dataset.removeStaff});await renderStaff();toast('員工權限已移除');}
  if(b.dataset.image){const p=[...products,...deletedProducts].find(p=>p.id===b.dataset.image);$('imageDialogTitle').textContent=p.name;$('productImagePreview').src=p.image||PRODUCT_FALLBACK;$('productImagePreview').alt=p.name;$('imageDialog').showModal();}
