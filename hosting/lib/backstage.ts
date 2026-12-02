@@ -2,7 +2,7 @@ import {stockEvents,stockOverview,changeStock} from './stock';
 import {staffAccountSummary} from '../public/staff-account-model.js';
 import {defaultBonusSettings} from '../public/bonus-model.js';
 import {bonusSettings,saveAttendance} from './bonus';
-import {shippedQuantity,plannedQuantity,selectedQuantity,normalizePicking,shortageItems} from '../public/fulfillment.js';
+import {shippedQuantity,plannedQuantity,selectedQuantity,normalizePicking,shortageItems,isDailySupply,canStaffReturn} from '../public/fulfillment.js';
 import {validateExtraFee,requireRentAmount,requireRentalDetails,rentalItemName,optionalRentAmount} from '../public/extra-fees.js';
 import catalog from '../data/catalog.json';
 import {hashId} from './order-erasure.mjs';
@@ -158,8 +158,8 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
      if(!Array.isArray(b.pickedIds)||b.pickedIds.some((id:any)=>typeof id!=='string'||!o.items.some(i=>i.id===id)))fail(400,'出貨品項錯誤');
      for(const item of o.items)quantities.set(item.id,b.pickedIds.includes(item.id)?(plannedQuantity(item)||item.qty):0);
     }else{for(const item of o.items)quantities.set(item.id,admin?plannedQuantity(item):selectedQuantity(item));}
-    for(const item of o.items)if(item.category==='額外費用'||['fee-rent','fee-rent-2','fee-electricity'].includes(item.id))quantities.set(item.id,item.qty);
-    const physicalItems=o.items.filter(item=>item.category!=='額外費用'&&!['fee-rent','fee-rent-2','fee-electricity'].includes(item.id));if(physicalItems.length&&!physicalItems.some(item=>quantities.get(item.id)!>0))fail(400,'請先勾選至少一個出貨品項，並填入大於 0 的出貨數量');
+    for(const item of o.items)if((o.channel==='order'&&isDailySupply(item))||item.category==='額外費用'||['fee-rent','fee-rent-2','fee-electricity'].includes(item.id))quantities.set(item.id,item.qty);
+    const physicalItems=o.items.filter(item=>!(o.channel==='order'&&isDailySupply(item))&&item.category!=='額外費用'&&!['fee-rent','fee-rent-2','fee-electricity'].includes(item.id));if(physicalItems.length&&!physicalItems.some(item=>quantities.get(item.id)!>0))fail(400,'請先勾選至少一個出貨品項，並填入大於 0 的出貨數量');
     restock=o.items.map(i=>({...i,qty:i.qty-quantities.get(i.id)!})).filter(i=>i.qty>0);
     o.items.forEach(i=>{i.shippedQty=quantities.get(i.id)!;i.pickQty=i.shippedQty;i.picked=i.shippedQty>0;});
     o.status='shipped';o.shippedAt=new Date().toISOString();if(o.channel==='order')o.shortagePolicy='backorder';o.total=o.items.reduce((s,i)=>s+i.price*(o.shortagePolicy==='backorder'?i.qty:shippedQuantity(i)),0);o.market=o.items.some(i=>(o.shortagePolicy==='backorder'||shippedQuantity(i)>0)&&i.market);
@@ -172,8 +172,8 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
    else if(b.action==='closeReturn'&&['shipped','returned'].includes(o.status)){o.returnClosedAt=new Date().toISOString();}
    else if(b.action==='return'&&['shipped','returned'].includes(o.status)){
     if(!Array.isArray(b.items)||!b.items.length)fail(400,'請選擇退貨商品');const ids=new Set();
-    restock=b.items.map((i:any)=>{if(!i||typeof i!=='object')fail(400,'退貨格式錯誤');const original=o.items.find(x=>x.id===i.id)??fail(400,'退貨品項錯誤');if(ids.has(i.id)||shippedQuantity(original)===0)fail(400,'未出貨或重複的品項不能退貨');ids.add(i.id);const qty=number(i.qty),returned=o.returns.filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);if(!qty||qty+returned>shippedQuantity(original))fail(400,'退貨數量超過已出貨數量');return {...original,qty,returnedAt:new Date().toISOString()};});o.returns.push(...restock);o.status='returned';
-    if(o.items.filter(i=>shippedQuantity(i)>0).every(i=>o.returns.filter(r=>r.id===i.id).reduce((sum,r)=>sum+r.qty,0)>=shippedQuantity(i)))o.returnClosedAt=new Date().toISOString();
+    restock=b.items.map((i:any)=>{if(!i||typeof i!=='object')fail(400,'退貨格式錯誤');const original=o.items.find(x=>x.id===i.id)??fail(400,'退貨品項錯誤');if(path.startsWith('/api/staff/')&&!canStaffReturn(original))fail(403,'員工退貨僅限麵腸，其他商品不能退貨');if(ids.has(i.id)||shippedQuantity(original)===0)fail(400,'未出貨或重複的品項不能退貨');ids.add(i.id);const qty=number(i.qty),returned=o.returns.filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);if(!qty||qty+returned>shippedQuantity(original))fail(400,'退貨數量超過已出貨數量');return {...original,qty,returnedAt:new Date().toISOString()};});o.returns.push(...restock);o.status='returned';
+    if(o.items.filter(i=>shippedQuantity(i)>0&&(!path.startsWith('/api/staff/')||canStaffReturn(i))).every(i=>o.returns.filter(r=>r.id===i.id).reduce((sum,r)=>sum+r.qty,0)>=shippedQuantity(i)))o.returnClosedAt=new Date().toISOString();
    }else fail(400,'此訂單狀態不允許這項操作');return reply(200,await repo.transition(o,b.revision,restock,b.action));
   }
   if(path==='/api/admin/backup'&&method==='GET')return reply(200,{schema:1,exportedAt:new Date().toISOString(),products:await repo.products(true),orders:await repo.orders(),billing:await billingData(db),bonus:await bonusSettings(db,'GET',{})},{'Content-Disposition':'attachment; filename="backstage-backup.json"'});

@@ -10,5 +10,8 @@ export const shortageQuantity=(order,item)=>order.shortagePolicy==='backorder'&&
 export const shortageItems=order=>order.items.filter(item=>shortageQuantity(order,item)>0).map(item=>({...item,qty:shortageQuantity(order,item)}));
 
 export function shippingDisplayItems(order,productFor=()=>null){
- const rank={'冷藏':0,'冷凍':1,'乾貨':2};return order.items.map((item,index)=>({...item,storage:item.storage||productFor(item.id)?.storage||'其他',category:item.category||productFor(item.id)?.category||(item.custom?'客製化品項':'未分類'),originalIndex:index})).filter(item=>item.category!=='額外費用'&&!item.fee&&!['fee-rent','fee-rent-2','fee-electricity'].includes(item.id)).sort((a,b)=>(rank[a.storage]??3)-(rank[b.storage]??3)||a.originalIndex-b.originalIndex);
+ const rank={'冷藏':0,'冷凍':1,'乾貨':2};return order.items.map((item,index)=>({...item,storage:item.storage||productFor(item.id)?.storage||'其他',category:item.category||productFor(item.id)?.category||(item.custom?'客製化品項':'未分類'),originalIndex:index})).filter(item=>!isDailySupply(item)&&item.category!=='額外費用'&&!item.fee&&!['fee-rent','fee-rent-2','fee-electricity'].includes(item.id)).sort((a,b)=>(rank[a.storage]??3)-(rank[b.storage]??3)||a.originalIndex-b.originalIndex);
 }
+
+export const isDailySupply=item=>String(item.category||'').trim()==='每日叫貨';
+export const canStaffReturn=item=>!item.custom&&String(item.name||'').includes('麵腸');
