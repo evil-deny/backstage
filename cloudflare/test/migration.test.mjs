@@ -349,3 +349,18 @@ test('取消訂單限管理員還原，重新預留庫存且不重複扣，庫�
  const blocked=await request(path,{action:'restoreCancelled',revision:3});assert.equal(blocked.status,409);assert.match(blocked.body.error,/庫存不足/);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get(id).stock,1);assert.equal(sql.prepare('SELECT revision FROM order_records WHERE id=?').get(original.id).revision,3);
  assert.equal(JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(original.id).body).status,'cancelled');
 });
+test('每日叫貨專單送出即已出貨，含費用也適用，混單與顧客單維持待出貨，重送不重扣',async()=>{
+ for(const [id,category]of [['p9300','每日叫貨'],['p9301','公司庫存']])sql.prepare('INSERT INTO inventory VALUES(?,?,?,?,?,?,?,?)').run(id,JSON.stringify({id,name:'自動出貨測試',category,orderUnit:'包',customerUnit:'包'}),30,40,1,1,1,40);
+ const post=async body=>{const response=await handleBackstage(new Request('https://api.example.test/api/orders',{method:'POST',headers:{Authorization:'Bearer '+staffToken,'Content-Type':'application/json'},body:JSON.stringify(body)}),db,config);assert.equal(response.status,201);const result=await response.json();return JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(result.id).body);};
+ const base={requestId:crypto.randomUUID(),channel:'order',rentAmount:0,name:'每日專單測試',items:[{id:'p9300',qty:2,price:40,unit:'包'}]};
+ const daily=await post(base);assert.equal(daily.status,'shipped');assert(daily.shippedAt);assert.equal(daily.items[0].shippedQty,2);assert.equal(daily.total,80);assert.equal(daily.paymentConfirmedAt,undefined);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p9300').stock,28);
+ const retried=await post(base);assert.equal(retried.id,daily.id);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p9300').stock,28);
+ const fees=await post({...base,requestId:crypto.randomUUID(),items:[...base.items,{id:'fee-electricity',name:'電費',custom:true,price:100,qty:1,unit:'筆'}]});assert.equal(fees.status,'shipped');assert.equal(fees.total,180);assert(fees.items.every(i=>i.shippedQty===i.qty));
+ const mixed=await post({...base,requestId:crypto.randomUUID(),items:[...base.items,{id:'p9301',qty:1,price:40,unit:'包'}]});assert.equal(mixed.status,'new');
+ const custom=await post({...base,requestId:crypto.randomUUID(),items:[...base.items,{id:'custom-daily',name:'其他商品',custom:true,qty:1,price:20,unit:'包'}]});assert.equal(custom.status,'new');
+ assert.equal((await post({...base,requestId:crypto.randomUUID(),channel:'customer',phone:'0912345678'})).status,'new');
+ const legacy={...daily,id:'legacy-daily',status:'picking',shippedAt:undefined,items:daily.items.map(i=>({...i,shippedQty:undefined,picked:false}))};sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(legacy.id,'legacy-daily-request',JSON.stringify(legacy),1);
+ const stock=sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p9300').stock;sql.exec(readFileSync('auto-ship-daily.sql','utf8'));
+ const migrated=JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(legacy.id).body);assert.equal(migrated.status,'shipped');assert.equal(migrated.items[0].shippedQty,2);assert.equal(migrated.total,80);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p9300').stock,stock);assert.equal(sql.prepare('SELECT revision FROM order_records WHERE id=?').get(legacy.id).revision,2);
+ sql.exec(readFileSync('auto-ship-daily.sql','utf8'));assert.equal(sql.prepare('SELECT revision FROM order_records WHERE id=?').get(legacy.id).revision,2);assert.equal(JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(mixed.id).body).status,'new');
+});
