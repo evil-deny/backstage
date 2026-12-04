@@ -6,7 +6,7 @@ export const selectedQuantity=item=>item.picked?plannedQuantity(item):0;
 // Old new orders were checked automatically; retain manually saved picking orders.
 export function normalizePicking(order){return order.status==='new'&&!order.pickSelectionVersion?{...order,pickSelectionVersion:1,items:order.items.map(item=>({...item,picked:false,pickQty:plannedQuantity(item)}))}:order;}
 
-export const shortageQuantity=(order,item)=>order.shortagePolicy==='backorder'&&['shipped','returned'].includes(order.status)&&item.category!=='額外費用'&&!item.fee?Math.max(0,item.qty-shippedQuantity(item)):0;
+export const shortageQuantity=(order,item)=>order.shortagePolicy==='backorder'&&(['shipped','returned'].includes(order.status)||!!item.shipmentConfirmedAt)&&item.category!=='額外費用'&&!item.fee?Math.max(0,item.qty-shippedQuantity(item)):0;
 export const shortageItems=order=>order.items.filter(item=>shortageQuantity(order,item)>0).map(item=>({...item,qty:shortageQuantity(order,item)}));
 
 export function shippingDisplayItems(order,productFor=()=>null){
@@ -15,3 +15,8 @@ export function shippingDisplayItems(order,productFor=()=>null){
 
 export const isDailySupply=item=>String(item.category||'').trim()==='每日叫貨';
 export const canStaffReturn=item=>!item.custom&&String(item.name||'').includes('麵腸');
+
+export function shippingGroupKey(item){if(isDailySupply(item)||item.fee||item.category==='額外費用'||['fee-rent','fee-rent-2','fee-electricity'].includes(item.id))return null;const category=String(item.category||'');return category.includes('公司庫存')?'company':category.startsWith('兩天一次')?'two-day':'other';}
+export const shippingGroupLabel=key=>key==='company'?'公司庫存':key==='two-day'?'兩天一次':'其他品項';
+export const reservedQuantity=(order,item)=>!order.deletedAt&&['new','picking'].includes(order.status)&&!item.shipmentConfirmedAt?item.qty:0;
+export const hasConfirmedShipment=order=>['shipped','returned'].includes(order.status)||order.items.some(item=>!!item.shipmentConfirmedAt);

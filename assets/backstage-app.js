@@ -1,10 +1,10 @@
 import {initBonus} from './bonus-ui.js?v=attendance-22-days-20261201';
-import {shippedQuantity,shortageQuantity} from './fulfillment.js';
-import {initDailySummary} from './daily-summary-ui.js?v=two-columns-20261130';
+import {shippedQuantity,shortageQuantity} from './fulfillment.js?v=group-shipping-20261204';
+import {initDailySummary} from './daily-summary-ui.js?v=group-shipping-20261204';
 import {initBackups} from './backup-ui.js?v=quota-20261202';
 import {initBilling} from './billing-ui.js?v=refund-details-20261202';
 import {orderLabel,sourceLabel,sourceClass} from './order-display.js';
-import {analyze} from './metrics.js?v=goods-only-20261130';
+import {analyze} from './metrics.js?v=group-shipping-20261204';
 import {catalogOrder} from './catalog-order.js';
 import {movedCatalog,productCode} from './catalog-layout.js';
 let catalogRevision=0,deletedProducts=[],visibleProducts=[];const selectedProducts=new Set();
@@ -26,7 +26,7 @@ const metric=(title,value,sub)=>`<article class="metric"><p>${title}</p><strong>
 const empty='<p class="empty">目前沒有符合的資料</p>';
 function paymentBadge(order){const paid=isOrderPaid(order);return `<span class="billing-payment-status ${paid?'is-paid':'is-unpaid'}">${paid?'已付款':'未付款'}</span>`;}
 function isOrderPaid(order){return !!order.paymentConfirmedAt||paidOrderIds.has(order.id);}
-function shippingBadge(order){if((order.items||[]).some(i=>shortageQuantity(order,i)>0))return '<span class="badge amber order-shortage-status">缺貨待補</span>';return `<span class="order-shipping-status order-shipping-muted is-${esc(order.status)}">${esc(status[order.status]||order.status)}</span>`;}
+function shippingBadge(order){if(['new','picking'].includes(order.status)&&(order.items||[]).some(i=>i.shipmentConfirmedAt))return '<span class="order-shipping-status order-shipping-muted">部分出貨</span>';if((order.items||[]).some(i=>shortageQuantity(order,i)>0))return '<span class="badge amber order-shortage-status">缺貨待補</span>';return `<span class="order-shipping-status order-shipping-muted is-${esc(order.status)}">${esc(status[order.status]||order.status)}</span>`;}
 function orderDateLabel(value){const date=new Date(value);if(!Number.isFinite(date.getTime()))return '時間未提供';const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(v=>[v.type,v.value]));return `${p.month}/${p.day} (${{Sun:'日',Mon:'一',Tue:'二',Wed:'三',Thu:'四',Fri:'五',Sat:'六'}[p.weekday]}) ${p.hour}:${p.minute}`;}
 function sourceNameLabel(order){return `<span class="order-name-source">${esc(sourceLabel(order.channel))}</span>`;}
 function orderTable(list){return `<table><thead><tr><th>顧客</th><th>下單時間</th><th>金額</th><th>出貨</th><th>付款狀態</th></tr></thead><tbody>${list.map(o=>`<tr><td><div class="order-name-line"><strong>${esc(o.name)}</strong>${sourceNameLabel(o)}</div></td><td>${esc(orderDateLabel(o.createdAt))}</td><td>${money(o.total)}${o.market?'＋時價':''}</td><td>${shippingBadge(o)}</td><td>${paymentBadge(o)}</td></tr>`).join('')}</tbody></table>`;}
@@ -39,7 +39,7 @@ function render(){
 }
 function renderCompanyStock(){
  const keyword=$('companyStockSearch').value.trim().toLowerCase(),reserved=new Map();
- for(const order of orders){if(order.deletedAt||!['new','picking'].includes(order.status))continue;for(const item of order.items){if(!item.custom)reserved.set(item.id,(reserved.get(item.id)||0)+item.qty);}}
+ for(const order of orders){if(order.deletedAt||!['new','picking'].includes(order.status))continue;for(const item of order.items){if(!item.custom&&!item.shipmentConfirmedAt)reserved.set(item.id,(reserved.get(item.id)||0)+item.qty);}}
  const list=products.filter(p=>!p.deletedAt&&String(p.category||'').includes('公司庫存')&&String(p.name).toLowerCase().includes(keyword));
  const quantity=value=>value===null?'<span class="muted">未設定</span>':`<strong>${esc(value)}</strong><span> / 次</span>`;
  $('companyStockRows').innerHTML=list.map(p=>`<tr><td><strong>${esc(p.name)}</strong></td><td class="company-stock-quantity">${quantity(p.stock===null?null:p.stock+(reserved.get(p.id)||0))}</td><td class="company-stock-quantity">${quantity(p.stock)}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">沒有符合的公司庫存商品</td></tr>';
