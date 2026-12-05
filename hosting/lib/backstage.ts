@@ -2,7 +2,7 @@ import {stockEvents,stockOverview,changeStock} from './stock';
 import {staffAccountSummary} from '../public/staff-account-model.js';
 import {defaultBonusSettings} from '../public/bonus-model.js';
 import {bonusSettings,saveAttendance} from './bonus';
-import {shippedQuantity,plannedQuantity,selectedQuantity,normalizePicking,shortageItems,isDailySupply,canStaffReturn,shippingGroupKey,reservedQuantity,hasConfirmedShipment} from '../public/fulfillment.js';
+import {shippedQuantity,plannedQuantity,selectedQuantity,normalizePicking,shortageItems,isDailySupply,canStaffReturn,shippingGroupKey,reservedQuantity,hasConfirmedShipment,staffReturnQuantity,returnWindow} from '../public/fulfillment.js';
 import {isExtraFee,validateExtraFee,requireRentAmount,requireRentalDetails,rentalItemName,optionalRentAmount} from '../public/extra-fees.js';
 import catalog from '../data/catalog.json';
 import {hashId} from './order-erasure.mjs';
@@ -190,9 +190,9 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
    }else if(b.action==='cancel'&&['new','picking'].includes(o.status)){o.status='cancelled';restock=o.items;}
    else if(b.action==='archive'&&!['new','picking'].includes(o.status)){o.archivedAt=new Date().toISOString();}
    else if(b.action==='closeReturn'&&hasConfirmedShipment(o)){o.returnClosedAt=new Date().toISOString();}
-   else if(b.action==='return'&&hasConfirmedShipment(o)){
+   else if(b.action==='return'&&hasConfirmedShipment(o)&&!o.deletedAt&&!o.archivedAt&&o.status!=='cancelled'){
     if(!Array.isArray(b.items)||!b.items.length)fail(400,'請選擇退貨商品');const ids=new Set();
-    restock=b.items.map((i:any)=>{if(!i||typeof i!=='object')fail(400,'退貨格式錯誤');const original=o.items.find(x=>x.id===i.id)??fail(400,'退貨品項錯誤');if(path.startsWith('/api/staff/')&&!canStaffReturn(original))fail(403,'員工退貨僅限麵腸，其他商品不能退貨');if(ids.has(i.id)||shippedQuantity(original)===0)fail(400,'未出貨或重複的品項不能退貨');ids.add(i.id);const qty=number(i.qty),returned=o.returns.filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);if(!qty||qty+returned>shippedQuantity(original))fail(400,'退貨數量超過已出貨數量');return {...original,qty,returnedAt:new Date().toISOString()};});o.returns.push(...restock);if(['shipped','returned'].includes(o.status))o.status='returned';
+    restock=b.items.map((i:any)=>{if(!i||typeof i!=='object')fail(400,'退貨格式錯誤');const original=o.items.find(x=>x.id===i.id)??fail(400,'退貨品項錯誤');if(path.startsWith('/api/staff/')&&!canStaffReturn(original))fail(403,'員工退貨僅限麵腸，其他商品不能退貨');if(!returnWindow(o,original).eligible)fail(400,'此品項已超過出貨日起7天的退貨期限');if(path.startsWith('/api/staff/')&&number(i.qty)>staffReturnQuantity(o,original))fail(400,'超過此原單剩餘可退數量，請核對日期與實際出貨數量');if(ids.has(i.id)||shippedQuantity(original)===0)fail(400,'未出貨或重複的品項不能退貨');ids.add(i.id);const qty=number(i.qty),returned=o.returns.filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);if(!qty||qty+returned>shippedQuantity(original))fail(400,'退貨數量超過已出貨數量');return {...original,qty,returnedAt:new Date().toISOString()};});o.returns.push(...restock);if(['shipped','returned'].includes(o.status))o.status='returned';
     if(['shipped','returned'].includes(o.status)&&o.items.filter(i=>shippedQuantity(i)>0&&(!path.startsWith('/api/staff/')||canStaffReturn(i))).every(i=>o.returns.filter(r=>r.id===i.id).reduce((sum,r)=>sum+r.qty,0)>=shippedQuantity(i)))o.returnClosedAt=new Date().toISOString();
    }else fail(400,'此訂單狀態不允許這項操作');return reply(200,await repo.transition(o,b.revision,restock,b.action));
   }

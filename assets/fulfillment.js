@@ -20,3 +20,7 @@ export function shippingGroupKey(item){if(isDailySupply(item)||item.fee||item.ca
 export const shippingGroupLabel=key=>key==='company'?'公司庫存':key==='two-day'?'兩天一次':'其他品項';
 export const reservedQuantity=(order,item)=>!order.deletedAt&&['new','picking'].includes(order.status)&&!item.shipmentConfirmedAt?item.qty:0;
 export const hasConfirmedShipment=order=>['shipped','returned'].includes(order.status)||order.items.some(item=>!!item.shipmentConfirmedAt);
+
+export function staffReturnQuantity(order,item,now=new Date()){if(!returnWindow(order,item,now).eligible||order.deletedAt||order.archivedAt||order.returnClosedAt||!['new','picking','shipped','returned'].includes(order.status)||!canStaffReturn(item))return 0;if(!['shipped','returned'].includes(order.status)&&!item.shipmentConfirmedAt)return 0;const returned=(order.returns||[]).filter(r=>r.id===item.id).reduce((sum,r)=>sum+(Number(r.qty)||0),0);return Math.max(0,shippedQuantity(item)-returned);}
+
+export function returnWindow(order,item,now=new Date()){const raw=item.shipmentConfirmedAt||order.shippedAt||order.createdAtISO||order.createdAt,date=new Date(raw),today=new Date(now),day=value=>Date.parse(value.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'})+'T00:00:00Z');if(!Number.isFinite(date.getTime())||!Number.isFinite(today.getTime()))return {eligible:false,deadline:'',daysLeft:0};const start=day(date),elapsed=(day(today)-start)/86400000;return {eligible:elapsed>=0&&elapsed<7,deadline:new Date(start+6*86400000).toISOString().slice(0,10),daysLeft:Math.max(0,7-elapsed)};}

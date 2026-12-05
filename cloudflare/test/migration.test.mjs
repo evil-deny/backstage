@@ -391,3 +391,12 @@ test('先出兩天一次可先退麵腸，公司庫存預留仍保留，完成�
  const final=await request(path,{action:'shipGroup',groupKey:'company',revision:4,shipQuantities:[{id:'p9410',qty:5}]},staffToken);assert.equal(final.status,200);assert.equal(final.body.status,'shipped');assert.equal(final.body.total,700);assert.equal(final.body.returns[0].qty,1);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p9411').stock,19);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p9410').stock,15);
  const {buildBill}=await import('../../assets/billing-model.js');const bill=buildBill({person:{name:'先出兩天測試',phone:''},date:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),marketPrices:{},manualItems:[],rent:0,utilities:0},[final.body],[],[],[]);assert.equal(bill.goodsCents,70000);assert.equal(bill.creditCents,10000);assert.equal(bill.payableCents,60000);
 });
+
+
+test('超過出貨七日無法從員工或後台退貨，未確認分單亦不能借用其他分單出貨狀態',async()=>{
+ const item={id:'p1',name:'麵腸',qty:3,price:40,unit:'包',shippedQty:3},now=new Date().toISOString(),expired=new Date(Date.now()-8*86400000).toISOString(),base={id:'return-window-expired',channel:'order',name:'期限測試',phone:'',createdAt:now,status:'shipped',shippedAt:expired,items:[item],returns:[],total:120,revision:1};
+ sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(base.id,base.id,JSON.stringify(base),1);const stock=sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p1').stock;
+ for(const [route,auth]of [['staff',staffToken],['admin',token]]){const result=await request(route+'/orders/'+base.id,{action:'return',revision:1,items:[{id:'p1',qty:1}]},auth);assert.equal(result.status,400);assert.match(result.body.error,/7天/);}
+ assert.equal(sql.prepare('SELECT revision FROM order_records WHERE id=?').get(base.id).revision,1);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p1').stock,stock);
+ const partial={...base,id:'return-unshipped-sibling',status:'picking',shippedAt:undefined,items:[{...item,shippedQty:undefined,picked:true},{id:'sibling',name:'其他貨',qty:1,shippedQty:1,shipmentConfirmedAt:now}]};sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(partial.id,partial.id,JSON.stringify(partial),1);const result=await request('staff/orders/'+partial.id,{action:'return',revision:1,items:[{id:'p1',qty:1}]},staffToken);assert.equal(result.status,400);assert.equal(sql.prepare('SELECT stock FROM inventory WHERE id=?').get('p1').stock,stock);
+});
