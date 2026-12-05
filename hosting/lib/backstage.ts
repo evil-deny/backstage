@@ -1,3 +1,4 @@
+import {orderDay,orderPersonKey} from '../public/order-groups.js';
 import {stockEvents,stockOverview,changeStock} from './stock';
 import {staffAccountSummary} from '../public/staff-account-model.js';
 import {defaultBonusSettings} from '../public/bonus-model.js';
@@ -13,7 +14,7 @@ import {movedCatalog} from '../public/catalog-layout.js';
 import {staffEmail,isStaff,isAdmin,allowedOrigin,corsHeaders,startGoogleLogin,googleLogin,revoke,digest,type AccessConfig} from './google-access';
 type Product={id:string;name:string;category:string;type:string;storage:string;image:string;price:number;orderPrice:number;orderUnit:string;customerUnit:string;stock:number|null;orderVisible:boolean;customerVisible:boolean;revision:number;displayNumber?:number|null;code?:string;deletedAt?:string;deletedCode?:string};
 type Item={shipmentConfirmedAt?:string;id:string;name:string;price:number;qty:number;unit?:string;code?:string;category?:string;storage?:string;market:boolean;returnedAt?:string;custom?:boolean;picked?:boolean;pickQty?:number;shippedQty?:number};
-type Order={shortagePolicy?:string;shortageCompletedAt?:string;shortageCompletion?:any;paymentConfirmedAt?:string;pickSelectionVersion?:number;id:string;channel:string;name:string;phone:string;note:string;createdAt:string;status:string;items:Item[];returns:Item[];total:number;market:boolean;revision:number;shippedAt?:string;returnClosedAt?:string;archivedAt?:string;deletedAt?:string;deletedArchivedAt?:string;requestFingerprint?:string;submittedTotal?:number;submittedMarket?:boolean};
+type Order={shippingBatchId?:string;shortagePolicy?:string;shortageCompletedAt?:string;shortageCompletion?:any;paymentConfirmedAt?:string;pickSelectionVersion?:number;id:string;channel:string;name:string;phone:string;note:string;createdAt:string;status:string;items:Item[];returns:Item[];total:number;market:boolean;revision:number;shippedAt?:string;returnClosedAt?:string;archivedAt?:string;deletedAt?:string;deletedArchivedAt?:string;requestFingerprint?:string;submittedTotal?:number;submittedMarket?:boolean};
 const dailyOnly=(items:Item[])=>items.some(i=>!i.custom&&isDailySupply(i))&&items.every(i=>(!i.custom&&isDailySupply(i))||isExtraFee(i));
 function markDailyShipped(o:Order){if(o.channel!=='order'||!dailyOnly(o.items))return;o.status='shipped';o.shippedAt=new Date().toISOString();o.shortagePolicy='backorder';for(const item of o.items){item.shippedQty=item.qty;item.pickQty=item.qty;item.picked=true;}}
 const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
@@ -31,6 +32,7 @@ export function createRepository(db:D1Database){
   const rows=(await db.prepare("SELECT inventory.*, (SELECT revision FROM catalog_state WHERE id='main') AS catalog_revision FROM inventory ORDER BY rowid").all<any>()).results;
   const all=rows.map(decode);return {revision:rows[0]?.catalog_revision??(await db.prepare("SELECT revision FROM catalog_state WHERE id='main'").first<any>())?.revision??0,products:all.filter(p=>!p.deletedAt).sort(catalogOrder),deletedProducts:all.filter(p=>p.deletedAt).sort((a,b)=>String(b.deletedAt).localeCompare(String(a.deletedAt)))};
  };
+ const transitionStatements=async(o:Order,revision:number,restock:Item[],action:string)=>{const prior=await order(o.id),changes=o.items.filter(i=>!i.custom).map(i=>{const before=prior.items.find(p=>p.id===i.id),availableDelta=restock.filter(r=>r.id===i.id&&!r.custom).reduce((sum,r)=>sum+r.qty,0),reservedDelta=reservedQuantity(o,i)-(before?reservedQuantity(prior,before):0);return {id:i.id,availableDelta,reservedDelta,physicalDelta:availableDelta+reservedDelta};}).filter(c=>c.availableDelta||c.reservedDelta);const batch=crypto.randomUUID();const statements=[db.prepare('UPDATE order_records SET body=?,revision=revision+1 WHERE id=? AND revision=?').bind(JSON.stringify(o),o.id,revision),guard(batch)];for(const [index,i]of restock.filter(i=>!i.custom).entries())statements.push(db.prepare('UPDATE inventory SET stock=CASE WHEN stock IS NULL THEN NULL ELSE stock+? END,revision=revision+1 WHERE id=? AND (stock IS NULL OR stock+?>=0)').bind(i.qty,i.id,i.qty),guard(batch+'-'+index));statements.push(...stockEvents(db,changes,action==='restoreCancelled'&&o.status==='shipped'?'shipment':({ship:'shipment',shipGroup:'shipment',return:'return',fulfillShortage:'backorder',restoreCancelled:'reserve',cancel:'release',delete:'release'} as any)[action]||'adjustment'),db.prepare('DELETE FROM mutation_guards WHERE id LIKE ?').bind(batch+'%'));return statements;};
  return {product,products,orders,order,layout,
   async initialize(){await db.batch([
    db.prepare("INSERT OR IGNORE INTO catalog_state(id,revision) VALUES('main',0)"),
@@ -58,8 +60,37 @@ export function createRepository(db:D1Database){
   async updateProduct(p:Product){const prior=await product(p.id),key=crypto.randomUUID(),delta=prior.stock===null||p.stock===null?null:p.stock-prior.stock;const statements=[...stockEvents(db,[{id:p.id,physicalDelta:0,availableDelta:0}],'opening'),db.prepare('UPDATE inventory SET body=?,stock=?,price=?,order_price=?,order_visible=?,customer_visible=?,revision=revision+1 WHERE id=? AND revision=?').bind(JSON.stringify(p),p.stock,p.price,p.orderPrice,p.orderVisible?1:0,p.customerVisible?1:0,p.id,p.revision),guard(key),...(prior.stock!==p.stock?stockEvents(db,[{id:p.id,physicalDelta:delta,availableDelta:delta}],'adjustment'):[]),db.prepare('DELETE FROM mutation_guards WHERE id=?').bind(key)];try{await db.batch(statements);}catch{fail(409,'商品已在其他視窗更新，請重新整理');}return product(p.id);},
   async findRequest(id:string):Promise<Order|null>{const row=await db.prepare('SELECT body FROM order_records WHERE request_id=?').bind(id).first<any>();if(row)return JSON.parse(row.body);if(await db.prepare('SELECT order_id FROM order_tombstones WHERE request_id IN (?,?)').bind(id,await hashId(id)).first())fail(410,'此訂單已永久刪除，請建立新的訂單');return null;},
   async place(o:Order,requestId:string){const batch=crypto.randomUUID(),statements:D1PreparedStatement[]=[];for(const [index,i]of o.items.entries()){if(i.custom)continue;statements.push(db.prepare(`UPDATE inventory SET stock=CASE WHEN stock IS NULL THEN NULL ELSE stock-? END,revision=revision+1 WHERE id=? AND ${o.channel==='order'?'COALESCE(order_price,price)':'price'}=? AND ${o.channel==='order'?'order_visible':'customer_visible'}=1 AND (stock IS NULL OR stock>=?) AND COALESCE(json_extract(body,'$.${o.channel==='order'?'orderUnit':'customerUnit'}'),'件')=?`).bind(i.qty,i.id,i.price,i.qty,i.unit??'件'),guard(batch+'-'+index));}if(o.channel==='order'&&(o as any).orderedBy)statements.push(db.prepare('INSERT INTO staff_profiles(email,name,updated_at) VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at').bind((o as any).orderedBy,o.name,new Date().toISOString()));statements.push(db.prepare('INSERT INTO order_records VALUES(?,?,?,?)').bind(o.id,requestId,JSON.stringify(o),1),...stockEvents(db,o.items.filter(i=>!i.custom).map(i=>({id:i.id,physicalDelta:o.status==='shipped'?-i.qty:0,availableDelta:-i.qty,reservedDelta:o.status==='shipped'?0:i.qty})),o.status==='shipped'?'shipment':'reserve'),db.prepare('DELETE FROM mutation_guards WHERE id LIKE ?').bind(batch+'%'));await db.batch(statements);},
-  async transition(o:Order,revision:number,restock:Item[],action='adjustment'){const prior=await order(o.id),changes=o.items.filter(i=>!i.custom).map(i=>{const before=prior.items.find(p=>p.id===i.id),availableDelta=restock.filter(r=>r.id===i.id&&!r.custom).reduce((sum,r)=>sum+r.qty,0),reservedDelta=reservedQuantity(o,i)-(before?reservedQuantity(prior,before):0);return {id:i.id,availableDelta,reservedDelta,physicalDelta:availableDelta+reservedDelta};}).filter(c=>c.availableDelta||c.reservedDelta);const batch=crypto.randomUUID();const statements=[db.prepare('UPDATE order_records SET body=?,revision=revision+1 WHERE id=? AND revision=?').bind(JSON.stringify(o),o.id,revision),guard(batch)];for(const [index,i]of restock.filter(i=>!i.custom).entries())statements.push(db.prepare('UPDATE inventory SET stock=CASE WHEN stock IS NULL THEN NULL ELSE stock+? END,revision=revision+1 WHERE id=? AND (stock IS NULL OR stock+?>=0)').bind(i.qty,i.id,i.qty),guard(batch+'-'+index));statements.push(...stockEvents(db,changes,action==='restoreCancelled'&&o.status==='shipped'?'shipment':({ship:'shipment',shipGroup:'shipment',return:'return',fulfillShortage:'backorder',restoreCancelled:'reserve',cancel:'release',delete:'release'} as any)[action]||'adjustment'),db.prepare('DELETE FROM mutation_guards WHERE id LIKE ?').bind(batch+'%'));try{await db.batch(statements);}catch{fail(409,action==='restoreCancelled'?'還原失敗：庫存不足或訂單已更新，請重新整理後確認。':'訂單已更新或補貨庫存不足，請重新整理');}return order(o.id);},
+  async transition(o:Order,revision:number,restock:Item[],action='adjustment'){try{await db.batch(await transitionStatements(o,revision,restock,action));}catch{fail(409,action==='restoreCancelled'?'還原失敗：庫存不足或訂單已更新，請重新整理後確認。':'訂單已更新或補貨庫存不足，請重新整理');}return order(o.id);},
+  async transitionBatch(updates:{order:Order;revision:number;restock:Item[]}[]){const statements:D1PreparedStatement[]=[];for(const update of updates)statements.push(...await transitionStatements(update.order,update.revision,update.restock,'shipGroup'));try{await db.batch(statements);}catch{fail(409,'合併出貨未完成：其中一張原單已更新，請重新整理後再試');}return Promise.all(updates.map(update=>order(update.order.id)));},
  };
+}
+async function prepareShipment(repo:ReturnType<typeof createRepository>,o:Order,b:any,admin:boolean,allowEmpty=false){
+    const grouped=b.action==='shipGroup';if(grouped&&o.channel!=='order')fail(400,'只有員工訂單可分單出貨');
+    // Old order snapshots may not contain the source category; resolve it once before shipping.
+    for(const item of o.items)if(!item.custom&&!item.category){const p=await repo.product(item.id);item.category=p.category;item.storage=p.storage;}
+    const groupKey=grouped?text(b.groupKey,20):null;if(grouped&&!['company','two-day','other'].includes(groupKey!))fail(400,'出貨分單錯誤');
+    const target=grouped?o.items.filter(i=>shippingGroupKey(i)===groupKey):o.items.filter(i=>!i.shipmentConfirmedAt);
+    if(!target.length)fail(400,'沒有可出貨品項');if(grouped&&target.some(i=>i.shipmentConfirmedAt))fail(409,'此分單已完成出貨，請勿重複送出');
+    const quantities=new Map<string,number>(),requested=grouped?target:o.items;
+    if(b.shipQuantities!==undefined){
+     if(!Array.isArray(b.shipQuantities)||b.shipQuantities.length!==requested.length)fail(400,'請提供本分單每個品項的實際出貨數量');
+     for(const entry of b.shipQuantities){const item=requested.find(i=>i.id===entry?.id);if(!item||quantities.has(item.id))fail(400,'出貨品項重複或不屬於此分單');const qty=number(entry.qty,item.qty);if(item.shipmentConfirmedAt&&qty!==shippedQuantity(item))fail(409,'不能修改已出貨分單的數量');quantities.set(item.id,qty);}
+    }else if(b.pickedIds!==undefined){
+     if(!Array.isArray(b.pickedIds)||b.pickedIds.some((id:any)=>typeof id!=='string'||!requested.some(i=>i.id===id)))fail(400,'出貨品項錯誤');
+     for(const item of requested)quantities.set(item.id,item.shipmentConfirmedAt?shippedQuantity(item):b.pickedIds.includes(item.id)?(plannedQuantity(item)||item.qty):0);
+    }else for(const item of requested)quantities.set(item.id,item.shipmentConfirmedAt?shippedQuantity(item):admin?plannedQuantity(item):selectedQuantity(item));
+    const isAutomatic=(i:Item)=>shippingGroupKey(i)===null&&(!isDailySupply(i)||o.channel==='order');const automatic=o.items.filter(i=>!i.shipmentConfirmedAt&&isAutomatic(i)),physical=target.filter(i=>!isAutomatic(i));
+    for(const item of automatic)quantities.set(item.id,item.qty);
+    if(!allowEmpty&&physical.length&&!physical.some(i=>(quantities.get(i.id)||0)>0))fail(400,'請先勾選本分單至少一個出貨品項，並填入大於 0 的數量');
+    const finishing=[...new Map([...target.filter(i=>!i.shipmentConfirmedAt),...automatic].map(i=>[i.id,i])).values()],now=new Date().toISOString();
+    const restock=finishing.map(i=>({...i,qty:i.qty-(quantities.get(i.id)||0)})).filter(i=>i.qty>0);
+    if(finishing.some(canStaffReturn))delete o.returnClosedAt;
+    for(const item of finishing){item.shippedQty=quantities.get(item.id)||0;item.pickQty=item.shippedQty;item.picked=item.shippedQty>0;item.shipmentConfirmedAt=now;}
+    for(const item of o.items)if(!item.shipmentConfirmedAt)item.shippedQty=0;
+    const pending=o.items.some(i=>!i.shipmentConfirmedAt&&!isAutomatic(i));o.status=pending?'picking':'shipped';if(!pending)o.shippedAt=now;
+    if(o.channel==='order')o.shortagePolicy='backorder';o.total=o.items.reduce((sum,i)=>sum+i.price*(o.shortagePolicy==='backorder'?i.qty:shippedQuantity(i)),0);o.market=o.items.some(i=>(o.shortagePolicy==='backorder'||shippedQuantity(i)>0)&&i.market);
+    if(o.channel==='order')o.shippingBatchId??=crypto.randomUUID();
+    return restock;
 }
 function validateProduct(b:any){if(b.image&&!(typeof b.image==='string'&&/^https:\/\//i.test(b.image)))fail(400,'圖片請使用 HTTPS 網址');if(!['冷凍','冷藏','乾貨'].includes(b.storage))fail(400,'請選擇保存方式');if(typeof b.orderVisible!=='boolean'||typeof b.customerVisible!=='boolean')fail(400,'請設定顯示狀態');return {name:text(b.name,120),category:text(b.category,80),type:text(b.type,80),storage:b.storage,image:typeof b.image==='string'?b.image.slice(0,3000):'',price:number(b.price),orderPrice:number(b.orderPrice??b.price),orderUnit:text(b.orderUnit??'件',20),customerUnit:text(b.customerUnit??'件',20),stock:b.stock===null?null:number(b.stock),orderVisible:b.orderVisible,customerVisible:b.customerVisible};}
 export async function handleBackstage(request:Request,db:D1Database,config:AccessConfig={}){
@@ -141,6 +172,19 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
    try{await repo.place(o,requestId);}catch(e){const previous=await repo.findRequest(requestId);if(previous)return reply(201,result(previous));if(String(e).includes('CHECK constraint')||String(e).includes('UNIQUE constraint'))fail(409,'價格、單位、上下架或庫存已變更，請更新商品後重試');throw e;}return reply(201,result(o));
   }
   if((path==='/api/admin/orders'||path==='/api/staff/orders')&&method==='GET')return reply(200,await repo.orders());
+  if(path==='/api/staff/shipping-batch'&&method==='POST'){
+   if(!Array.isArray(b.orders)||b.orders.length<2||b.orders.length>50)fail(400,'合併出貨需提供2至50張原單');
+   const groupKey=text(b.groupKey,20);if(!['company','two-day','other'].includes(groupKey))fail(400,'出貨分類錯誤');
+   const ids=new Set<string>(),updates:{order:Order;revision:number;restock:Item[]}[]=[];let identity='',existingBatch:string|undefined,anyShipped=false;
+   for(const entry of b.orders){const id=text(entry?.id,100);if(ids.has(id))fail(400,'原單不可重複');ids.add(id);const order=await repo.order(id);if(order.revision!==entry.revision)fail(409,'其中一張原單已更新，請重新整理');if(order.channel!=='order'||order.deletedAt||order.archivedAt||!['new','picking'].includes(order.status))fail(409,'只有未完成出貨的有效員工原單可以合併');
+    const key=JSON.stringify([orderDay(order),orderPersonKey(order)]);if(!orderDay(order)||identity&&key!==identity)fail(400,'只能合併同一批發人同一天下單的原單');identity=key;
+    if(updates.length===0)existingBatch=order.shippingBatchId;else if(order.shippingBatchId!==existingBatch)fail(409,'已開始出貨的組別不能再併入其他訂單');
+    anyShipped ||= hasConfirmedShipment(order);updates.push({order,revision:entry.revision,restock:[]});
+   }
+   if(anyShipped&&!existingBatch)fail(409,'已有出貨紀錄的原單必須獨立完成');const batchId=existingBatch||crypto.randomUUID();let totalShipped=0;
+   for(let index=0;index<updates.length;index++){const update=updates[index],entry=b.orders[index];if(!Array.isArray(entry.shipQuantities))fail(400,'請提供每張原單的出貨數量');update.order.shippingBatchId=batchId;update.restock=await prepareShipment(repo,update.order,{action:'shipGroup',groupKey,shipQuantities:entry.shipQuantities},admin,true);totalShipped+=update.order.items.filter(i=>shippingGroupKey(i)===groupKey).reduce((sum,i)=>sum+shippedQuantity(i),0);}
+   if(!totalShipped)fail(400,'請至少勾選一項商品並輸入大於0的出貨數量');return reply(200,{orders:await repo.transitionBatch(updates)});
+  }
   if((path.startsWith('/api/admin/orders/')||path.startsWith('/api/staff/orders/'))&&method==='PATCH'){
    const o=await repo.order(decodeURIComponent(path.split('/').at(-1)!));if(b.revision!==o.revision)fail(409,'訂單已更新，請重新整理');let restock:Item[]=[];
    if(['confirmPayment','clearPayment'].includes(b.action))fail(403,'收款標記只能從批發結帳操作');
@@ -159,30 +203,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
    else if(b.action==='pick'&&['new','picking'].includes(o.status)){
     const item=o.items.find(i=>i.id===b.itemId)??fail(400,'揀貨品項錯誤');if(item.shipmentConfirmedAt)fail(409,'此分單已完成出貨，不能再修改勾選');if(b.qty===undefined&&typeof b.picked!=='boolean')fail(400,'揀貨品項錯誤');if(b.picked!==undefined&&typeof b.picked!=='boolean')fail(400,'揀貨勾選狀態錯誤');const qty=b.qty===undefined?plannedQuantity(item):number(b.qty,item.qty);item.pickQty=qty;item.picked=(b.picked??item.picked??false)&&qty>0;(o as any).pickSelectionVersion=1;o.status=o.items.some(i=>i.picked)?'picking':'new';
    }else if(['ship','shipGroup'].includes(b.action)&&['new','picking'].includes(o.status)){
-    const grouped=b.action==='shipGroup';if(grouped&&o.channel!=='order')fail(400,'只有員工訂單可分單出貨');
-    // Old order snapshots may not contain the source category; resolve it once before shipping.
-    for(const item of o.items)if(!item.custom&&!item.category){const p=await repo.product(item.id);item.category=p.category;item.storage=p.storage;}
-    const groupKey=grouped?text(b.groupKey,20):null;if(grouped&&!['company','two-day','other'].includes(groupKey!))fail(400,'出貨分單錯誤');
-    const target=grouped?o.items.filter(i=>shippingGroupKey(i)===groupKey):o.items.filter(i=>!i.shipmentConfirmedAt);
-    if(!target.length)fail(400,'沒有可出貨品項');if(grouped&&target.some(i=>i.shipmentConfirmedAt))fail(409,'此分單已完成出貨，請勿重複送出');
-    const quantities=new Map<string,number>(),requested=grouped?target:o.items;
-    if(b.shipQuantities!==undefined){
-     if(!Array.isArray(b.shipQuantities)||b.shipQuantities.length!==requested.length)fail(400,'請提供本分單每個品項的實際出貨數量');
-     for(const entry of b.shipQuantities){const item=requested.find(i=>i.id===entry?.id);if(!item||quantities.has(item.id))fail(400,'出貨品項重複或不屬於此分單');const qty=number(entry.qty,item.qty);if(item.shipmentConfirmedAt&&qty!==shippedQuantity(item))fail(409,'不能修改已出貨分單的數量');quantities.set(item.id,qty);}
-    }else if(b.pickedIds!==undefined){
-     if(!Array.isArray(b.pickedIds)||b.pickedIds.some((id:any)=>typeof id!=='string'||!requested.some(i=>i.id===id)))fail(400,'出貨品項錯誤');
-     for(const item of requested)quantities.set(item.id,item.shipmentConfirmedAt?shippedQuantity(item):b.pickedIds.includes(item.id)?(plannedQuantity(item)||item.qty):0);
-    }else for(const item of requested)quantities.set(item.id,item.shipmentConfirmedAt?shippedQuantity(item):admin?plannedQuantity(item):selectedQuantity(item));
-    const isAutomatic=(i:Item)=>shippingGroupKey(i)===null&&(!isDailySupply(i)||o.channel==='order');const automatic=o.items.filter(i=>!i.shipmentConfirmedAt&&isAutomatic(i)),physical=target.filter(i=>!isAutomatic(i));
-    for(const item of automatic)quantities.set(item.id,item.qty);
-    if(physical.length&&!physical.some(i=>(quantities.get(i.id)||0)>0))fail(400,'請先勾選本分單至少一個出貨品項，並填入大於 0 的數量');
-    const finishing=[...new Map([...target.filter(i=>!i.shipmentConfirmedAt),...automatic].map(i=>[i.id,i])).values()],now=new Date().toISOString();
-    restock=finishing.map(i=>({...i,qty:i.qty-(quantities.get(i.id)||0)})).filter(i=>i.qty>0);
-    if(finishing.some(canStaffReturn))delete o.returnClosedAt;
-    for(const item of finishing){item.shippedQty=quantities.get(item.id)||0;item.pickQty=item.shippedQty;item.picked=item.shippedQty>0;item.shipmentConfirmedAt=now;}
-    for(const item of o.items)if(!item.shipmentConfirmedAt)item.shippedQty=0;
-    const pending=o.items.some(i=>!i.shipmentConfirmedAt&&!isAutomatic(i));o.status=pending?'picking':'shipped';if(!pending)o.shippedAt=now;
-    if(o.channel==='order')o.shortagePolicy='backorder';o.total=o.items.reduce((sum,i)=>sum+i.price*(o.shortagePolicy==='backorder'?i.qty:shippedQuantity(i)),0);o.market=o.items.some(i=>(o.shortagePolicy==='backorder'||shippedQuantity(i)>0)&&i.market);
+    restock=await prepareShipment(repo,o,b,admin);
    }else if(b.action==='fulfillShortage'&&o.channel==='order'&&hasConfirmedShipment(o)&&!o.deletedAt){
     const missing=shortageItems(o);if(!missing.length)fail(400,'沒有尚待補齊的商品');
     restock=missing.map(i=>({...i,qty:-i.qty}));for(const i of o.items)if(missing.some(m=>m.id===i.id)){i.shippedQty=i.qty;i.pickQty=i.qty;i.picked=true;}
