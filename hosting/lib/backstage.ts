@@ -14,7 +14,7 @@ import {movedCatalog} from '../public/catalog-layout.js';
 import {staffEmail,isStaff,isAdmin,allowedOrigin,corsHeaders,startGoogleLogin,googleLogin,revoke,digest,type AccessConfig} from './google-access';
 type Product={id:string;name:string;category:string;type:string;storage:string;image:string;price:number;orderPrice:number;orderUnit:string;customerUnit:string;stock:number|null;orderVisible:boolean;customerVisible:boolean;revision:number;displayNumber?:number|null;code?:string;deletedAt?:string;deletedCode?:string};
 type Item={shipmentConfirmedAt?:string;id:string;name:string;price:number;qty:number;unit?:string;code?:string;category?:string;storage?:string;market:boolean;returnedAt?:string;custom?:boolean;picked?:boolean;pickQty?:number;shippedQty?:number};
-type Order={shippingBatchId?:string;shortagePolicy?:string;shortageCompletedAt?:string;shortageCompletion?:any;paymentConfirmedAt?:string;pickSelectionVersion?:number;id:string;channel:string;name:string;phone:string;note:string;createdAt:string;status:string;items:Item[];returns:Item[];total:number;market:boolean;revision:number;shippedAt?:string;returnClosedAt?:string;archivedAt?:string;deletedAt?:string;deletedArchivedAt?:string;requestFingerprint?:string;submittedTotal?:number;submittedMarket?:boolean};
+type Order={adminNote?:string;shippingBatchId?:string;shortagePolicy?:string;shortageCompletedAt?:string;shortageCompletion?:any;paymentConfirmedAt?:string;pickSelectionVersion?:number;id:string;channel:string;name:string;phone:string;note:string;createdAt:string;status:string;items:Item[];returns:Item[];total:number;market:boolean;revision:number;shippedAt?:string;returnClosedAt?:string;archivedAt?:string;deletedAt?:string;deletedArchivedAt?:string;requestFingerprint?:string;submittedTotal?:number;submittedMarket?:boolean};
 const dailyOnly=(items:Item[])=>items.some(i=>!i.custom&&isDailySupply(i))&&items.every(i=>(!i.custom&&isDailySupply(i))||isExtraFee(i));
 function markDailyShipped(o:Order){if(o.channel!=='order'||!dailyOnly(o.items))return;o.status='shipped';o.shippedAt=new Date().toISOString();o.shortagePolicy='backorder';for(const item of o.items){item.shippedQty=item.qty;item.pickQty=item.qty;item.picked=true;}}
 const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
@@ -93,14 +93,17 @@ async function prepareShipment(repo:ReturnType<typeof createRepository>,o:Order,
     return restock;
 }
 function validateProduct(b:any){if(b.image&&!(typeof b.image==='string'&&/^https:\/\//i.test(b.image)))fail(400,'圖片請使用 HTTPS 網址');if(!['冷凍','冷藏','乾貨'].includes(b.storage))fail(400,'請選擇保存方式');if(typeof b.orderVisible!=='boolean'||typeof b.customerVisible!=='boolean')fail(400,'請設定顯示狀態');return {name:text(b.name,120),category:text(b.category,80),type:text(b.type,80),storage:b.storage,image:typeof b.image==='string'?b.image.slice(0,3000):'',price:number(b.price),orderPrice:number(b.orderPrice??b.price),orderUnit:text(b.orderUnit??'件',20),customerUnit:text(b.customerUnit??'件',20),stock:b.stock===null?null:number(b.stock),orderVisible:b.orderVisible,customerVisible:b.customerVisible};}
+// Private notes stay in order backups, but are never serialized to staff/customer APIs.
+function publicPayload(value:any):any{if(Array.isArray(value))return value.map(publicPayload);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='adminNote').map(([key,item])=>[key,publicPayload(item)]));return value;}
 export async function handleBackstage(request:Request,db:D1Database,config:AccessConfig={}){
- const reply=(status:number,data:unknown,headers:Record<string,string>={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...corsHeaders(request),...headers}});
+ let adminNotesVisible=false;
+ const reply=(status:number,data:unknown,headers:Record<string,string>={})=>Response.json(adminNotesVisible?data:publicPayload(data),{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...corsHeaders(request),...headers}});
  try{
   const url=new URL(request.url),path=url.pathname,method=request.method;
   if(!allowedOrigin(request))fail(403,'不允許此來源操作');
   if(method==='OPTIONS')return new Response(null,{status:204,headers:corsHeaders(request)});
   const members=(await db.prepare('SELECT email,created_at FROM staff_members ORDER BY email').all<any>()).results;config={...config,STAFF_EMAILS:[config.STAFF_EMAILS,...members.map(m=>m.email)].filter(Boolean).join(',')};
-  const admin=await isAdmin(request,db,config),staff=admin||await isStaff(request,db,config);
+  const admin=await isAdmin(request,db,config),staff=admin||await isStaff(request,db,config);adminNotesVisible=admin&&path.startsWith('/api/admin/');
   if(path.startsWith('/api/staff/')&&!staff)fail(401,'請使用白名單 Google 帳號登入員工系統');
   if(path==='/api/staff/profile'&&method==='GET'){const email=await staffEmail(request,db);const profile=await db.prepare('SELECT name FROM staff_profiles WHERE email=?').bind(email).first<any>();const previous=profile?null:await db.prepare("SELECT json_extract(body,'$.name') AS name FROM order_records WHERE json_extract(body,'$.orderedBy')=? AND json_extract(body,'$.deletedAt') IS NULL ORDER BY rowid DESC LIMIT 1").bind(email).first<any>();return reply(200,{name:profile?.name||previous?.name||''});}
   if(path==='/api/staff/account-summary'&&method==='GET'){
@@ -186,14 +189,15 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
    if(!totalShipped)fail(400,'請至少勾選一項商品並輸入大於0的出貨數量');return reply(200,{orders:await repo.transitionBatch(updates)});
   }
   if((path.startsWith('/api/admin/orders/')||path.startsWith('/api/staff/orders/'))&&method==='PATCH'){
-   const o=await repo.order(decodeURIComponent(path.split('/').at(-1)!));if(b.revision!==o.revision)fail(409,'訂單已更新，請重新整理');let restock:Item[]=[];
+   const o=await repo.order(decodeURIComponent(path.split('/').at(-1)!));const noteAction=b.action==='saveAdminNote';if(noteAction&&(!admin||!path.startsWith('/api/admin/')))fail(403,'只有後台管理員可以修改內部備註');if(noteAction&&(!Number.isSafeInteger(b.revision)||typeof b.note!=='string'||b.note.length>2000||typeof b.previousNote!=='string'))fail(400,'後台備註最多2000字，請重新整理後再試');if(b.revision!==o.revision&&!(noteAction&&b.previousNote===(o.adminNote||'')))fail(409,noteAction?'後台備註已更新，請取消編輯後核對；未儲存內容仍會保留':'訂單已更新，請重新整理');let restock:Item[]=[];
    if(['confirmPayment','clearPayment'].includes(b.action))fail(403,'收款標記只能從批發結帳操作');
    if(['delete','restoreOrder','restoreCancelled','purge','purgePreview'].includes(b.action)&&!admin)fail(403,'只有管理員可以刪除或還原訂單');
    if(b.action==='purgePreview')return reply(200,await purgePreview(db,o));
    if(b.action==='purge')return reply(200,await purgeOrder(db,o,b.revision,b.confirmPermanent,b.billingRevision));
    if(o.deletedAt&&b.action!=='restoreOrder')fail(409,'訂單已刪除，請先還原');
    if(['delete','cancel','restoreCancelled'].includes(b.action)&&['new','picking','cancelled'].includes(o.status)&&o.items.some(i=>i.shipmentConfirmedAt))fail(409,'已有分單出貨，請先處理其餘分單，不能取消或重新還原整張訂單');
-   if(b.action==='delete'){const now=new Date().toISOString();o.deletedArchivedAt=o.archivedAt;o.deletedAt=now;o.archivedAt=now;if(['new','picking'].includes(o.status)){o.status='cancelled';restock=o.items;}}
+   if(noteAction){if(b.previousNote!==(o.adminNote||''))fail(409,'後台備註已由其他管理員修改，請取消編輯後核對新內容');o.adminNote=b.note.trim();}
+   else if(b.action==='delete'){const now=new Date().toISOString();o.deletedArchivedAt=o.archivedAt;o.deletedAt=now;o.archivedAt=now;if(['new','picking'].includes(o.status)){o.status='cancelled';restock=o.items;}}
    else if(b.action==='restoreOrder'&&o.deletedAt){if(o.deletedArchivedAt)o.archivedAt=o.deletedArchivedAt;else delete o.archivedAt;delete o.deletedAt;delete o.deletedArchivedAt;}
    else if(b.action==='restoreCancelled'&&o.status==='cancelled'){
     for(const item of o.items.filter(i=>!i.custom)){const p=await repo.product(item.id);if(p.deletedAt)fail(409,`${item.name} 已刪除，請先還原商品再還原訂單`);if((o.channel==='order'?p.orderUnit:p.customerUnit)!==(item.unit||'件'))fail(409,`${item.name} 的單位已變更，請先核對後再還原訂單`);}
@@ -215,7 +219,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
     if(!Array.isArray(b.items)||!b.items.length)fail(400,'請選擇退貨商品');const ids=new Set();
     restock=b.items.map((i:any)=>{if(!i||typeof i!=='object')fail(400,'退貨格式錯誤');const original=o.items.find(x=>x.id===i.id)??fail(400,'退貨品項錯誤');if(path.startsWith('/api/staff/')&&!canStaffReturn(original))fail(403,'員工退貨僅限麵腸，其他商品不能退貨');if(!returnWindow(o,original).eligible)fail(400,'此品項已超過出貨日起7天的退貨期限');if(path.startsWith('/api/staff/')&&number(i.qty)>staffReturnQuantity(o,original))fail(400,'超過此原單剩餘可退數量，請核對日期與實際出貨數量');if(ids.has(i.id)||shippedQuantity(original)===0)fail(400,'未出貨或重複的品項不能退貨');ids.add(i.id);const qty=number(i.qty),returned=o.returns.filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);if(!qty||qty+returned>shippedQuantity(original))fail(400,'退貨數量超過已出貨數量');return {...original,qty,returnedAt:new Date().toISOString()};});o.returns.push(...restock);if(['shipped','returned'].includes(o.status))o.status='returned';
     if(['shipped','returned'].includes(o.status)&&o.items.filter(i=>shippedQuantity(i)>0&&(!path.startsWith('/api/staff/')||canStaffReturn(i))).every(i=>o.returns.filter(r=>r.id===i.id).reduce((sum,r)=>sum+r.qty,0)>=shippedQuantity(i)))o.returnClosedAt=new Date().toISOString();
-   }else fail(400,'此訂單狀態不允許這項操作');return reply(200,await repo.transition(o,b.revision,restock,b.action));
+   }else fail(400,'此訂單狀態不允許這項操作');return reply(200,await repo.transition(o,noteAction?o.revision:b.revision,restock,b.action));
   }
   if(path==='/api/admin/backup'&&method==='GET')return reply(200,{schema:1,exportedAt:new Date().toISOString(),products:await repo.products(true),orders:await repo.orders(),billing:await billingData(db),bonus:await bonusSettings(db,'GET',{})},{'Content-Disposition':'attachment; filename="backstage-backup.json"'});
   fail(404,'找不到 API');

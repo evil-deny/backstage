@@ -1,4 +1,4 @@
-import {summarizeDaily,taiwanDay} from './daily-summary-model.js?v=group-shipping-20261204';
+import {summarizeDaily,taiwanDay} from './daily-summary-model.js?v=no-company-fees-20261206';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=c=>'NT$ '+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
 const quantity=units=>[...units].map(([unit,qty])=>qty.toLocaleString('zh-TW')+' / '+unit).join('、')||'0';
@@ -21,6 +21,6 @@ export function initDailySummary({csv}){
   ['分類','商品編號','品項','叫貨數量','單位','已知金額（元）','待定時價數量','訂單數'],
   ...summary.rows.map(r=>[r.category,r.code,r.name,r.qty,r.unit,r.amountCents/100,r.unpricedQty,r.orderCount]),
   ['商品已知金額合計（元）',summary.amountCents/100],['叫貨數量',quantity(summary.units)],['金額是否完整',summary.unpricedQty?'尚有時價未定價':'完整'],
-  ['計算方式','依台灣時間下單日；含未出貨，不含取消或刪除；原始叫貨金額未扣退貨，不含租金、廠電費。']]);
+  ['計算方式','依台灣時間下單日；含未出貨，不含取消或刪除；排除公司庫存、租金及電費，原始叫貨金額未扣退貨。']]);
  return {update(nextOrders,nextBills,nextProducts){orders=nextOrders;bills=nextBills;products=nextProducts;render();}};
 }

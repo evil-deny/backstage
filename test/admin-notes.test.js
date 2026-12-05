@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createAdminNotes} from '../assets/admin-notes.js';
+const field=value=>({value,dataset:{adminNote:'one'},closest:()=>({querySelector:()=>({textContent:''})})});
+test('後台備註與員工備註分開、轉義HTML，未儲存草稿在更新後保留，可儲存與清空',async()=>{
+ let order={id:'one',note:'員工備註',adminNote:'',revision:1};const calls=[],controller=createAdminNotes({getOrder:()=>order,save:async(id,body)=>{calls.push({id,body});order={...order,adminNote:body.note.trim(),revision:order.revision+1};return order;},refresh:async()=>{},render(){},notice(){}}),button={disabled:false};
+ controller.input(field('</textarea><script>內部</script>'));let markup=controller.markup(order);assert(!markup.includes('<script>'));assert(markup.includes('&lt;script&gt;'));assert.match(markup,/尚未儲存/);order={...order,revision:2};assert(controller.markup(order).includes('內部'));await controller.saveNote('one',button);assert.equal(calls[0].body.previousNote,'');assert.equal(calls[0].body.revision,1);assert.equal(order.note,'員工備註');assert.equal(button.disabled,false);controller.input(field(''));await controller.saveNote('one',button);assert.equal(order.adminNote,'');
+});
+test('儲存期間繼續打字會保留並以新版本續存，衝突不丟草稿，可取消編輯讀取最新備註',async()=>{
+ let order={id:'one',adminNote:'原內容',revision:1},release;const calls=[],controller=createAdminNotes({getOrder:()=>order,save:async(id,body)=>{calls.push(body);if(calls.length===1)await new Promise(resolve=>release=resolve);order={...order,adminNote:body.note,revision:order.revision+1};return order;},refresh:async()=>{},render(){},notice(){}}),button={disabled:false};controller.input(field('第一版'));const saving=controller.saveNote('one',button);controller.input(field('繼續編輯'));release();await saving;assert(controller.markup(order).includes('繼續編輯'));await controller.saveNote('one',button);assert.equal(calls[1].previousNote,'第一版');assert.equal(calls[1].revision,2);assert.equal(order.adminNote,'繼續編輯');
+ const conflicting=createAdminNotes({getOrder:()=>order,save:async()=>{order={...order,adminNote:'另一位管理員更新'};throw Error('備註衝突');},refresh:async()=>{},render(){},notice(){}});conflicting.input(field('尚未儲存草稿'));await assert.rejects(conflicting.saveNote('one',button),/備註衝突/);assert(conflicting.markup(order).includes('尚未儲存草稿'));conflicting.reset('one');assert(conflicting.markup(order).includes('另一位管理員更新'));assert(!conflicting.markup(order).includes('尚未儲存草稿'));
+});

@@ -31,3 +31,11 @@ test('頁面可初始化、更新、切換及匯出待定時價',async()=>{
  ids.get('dailyStatus').value='shipped';ids.get('dailyStatus').onchange();assert.equal(ids.get('exportDaily').disabled,true);
  }finally{delete globalThis.document;}
 });
+
+
+test('每日彙總排除公司庫存、兩筆租金與電費，畫面合計及CSV都不計入，只有排除品項的原單不算筆數',async()=>{
+ const mixed=order('mixed',{items:[item({id:'co',category:'公司庫存',name:'公司木耳',qty:5,price:999}),item({id:'two',category:'兩天一次',name:'兩天麵腸',qty:3,unit:'包',price:100}),item({id:'daily',qty:2}),item({id:'fee-rent',name:'租金位子',category:'額外費用',price:2700,qty:1}),item({id:'fee-rent-2',name:'租金位子（二）',category:'客製化品項',price:3200,qty:1}),item({id:'fee-electricity',name:'電費',category:'其他品項',price:10000,qty:1}),item({id:'old-rent',name:'租金位子（景美）',category:'客製化品項',price:2600,qty:1})]}),onlyExcluded=order('only-excluded',{items:[item({category:'公司庫存'}),item({fee:true,category:'其他品項'})]}),catalogCompany=order('legacy-company',{items:[item({id:'old-company',category:undefined})]});
+ const list=[mixed,onlyExcluded,catalogCompany],catalog=[{id:'old-company',category:'公司庫存'}],summary=summarizeDaily(list,[],catalog,options);assert.equal(summary.orderCount,1);assert.deepEqual(summary.rows.map(row=>row.name),['兩天麵腸','白豆腐']);assert.equal(summary.amountCents,72000);assert.equal(summary.units.get('包'),3);assert.equal(summary.units.get('板'),2);assert.equal(summarizeDaily(list,[],catalog,{...options,supply:'公司庫存'}).rows.length,0);
+ const nodes=new Map(),exports=[];globalThis.document={getElementById(id){if(!nodes.has(id))nodes.set(id,{value:'',innerHTML:'',selectedOptions:[{textContent:'全部'}],addEventListener(type,fn){this['on'+type]=fn;}});return nodes.get(id);}};
+ try{const {initDailySummary}=await import('../assets/daily-summary-ui.js');const ui=initDailySummary({csv:(...args)=>exports.push(args)});nodes.get('dailyDate').value=options.date;nodes.get('dailySupply').value='all';nodes.get('dailyStatus').value='all';ui.update(list,[],catalog);nodes.get('exportDaily').onclick();const csvText=JSON.stringify(exports);for(const text of ['公司木耳','租金位子','fee-rent','fee-electricity'])assert(!csvText.includes(text));assert(!nodes.get('dailySources').innerHTML.includes('公司庫存'));assert(nodes.get('dailyRows').innerHTML.includes('兩天麵腸'));}finally{delete globalThis.document;}
+});
