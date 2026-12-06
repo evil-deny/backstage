@@ -22,6 +22,7 @@ export async function billingAction(db:D1Database,path:string,method:string,b:an
   const current=orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(b.person)).map(o=>({id:o.id,revision:o.revision})).sort((a,b)=>a.id.localeCompare(b.id));
   if(!Array.isArray(b.orderRevisions)||b.orderRevisions.some((o:any)=>!o||typeof o.id!=='string'||!Number.isSafeInteger(o.revision))||JSON.stringify([...b.orderRevisions].sort((a,b)=>String(a.id).localeCompare(String(b.id))))!==JSON.stringify(current))fail(409,'這位批發人的訂單或退貨已更新，請重新整理再確認金額');
   bill={...buildBill(b,orders,products,data.bills,data.manualReturns),id,createdAt:new Date().toISOString(),paidAt:path.endsWith('/collect')?new Date().toISOString():null};bill.accountEmails=billAccountEmails(bill,orders,memberEmails);
+  if(path.endsWith('/collect')&&bill.orders.length!==1)fail(400,'請逐張原訂單核對收款');
   // Check every relevant order snapshot: returns and shipping can race with checkout.
   for(const o of orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(bill.person))){
    statements.push(db.prepare('INSERT INTO mutation_guards(id,ok) SELECT ?,COUNT(*) FROM order_records WHERE id=? AND revision=?').bind(guard+o.id,o.id,o.revision));

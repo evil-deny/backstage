@@ -19,40 +19,32 @@ test('查看退貨明細切換正確人員並捲到明細，數量與包裝單�
  assert.equal(scroll.id,'refundDetailPanel');assert.deepEqual(scroll.options,{behavior:'smooth',block:'start'});assert.equal(focus.id,'refundPersonTitle');assert.equal(focus.options.preventScroll,true);
  }finally{delete globalThis.document;}
 });
-test('收款移除額外加收欄位，租金與電費依訂單帶入且不重複計算',async()=>{
- const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),elements=new Map();for(const [,id]of html.matchAll(/id="([^"]+)"/g))elements.set(id,{value:'',dataset:{},innerHTML:'',textContent:'',disabled:false,addEventListener(type,fn){this['on'+type]=fn;},querySelectorAll:()=>[],showModal(){},close(){}});
- for(const id of ['billingName','billingPhone','billingPersonFields'])assert(!elements.has(id));
- globalThis.document={getElementById:id=>{assert(elements.has(id),'Unexpected element '+id);return elements.get(id);},addEventListener(){}};
- const date=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),orders=[{id:'test-order',name:'測試人',phone:'0912345678',channel:'order',createdAt:date+'T00:00:00+08:00',status:'shipped',revision:1,items:[{id:'p1',name:'豆腐',category:'每日叫貨',qty:2,shippedQty:2,price:100,unit:'板'},{id:'fee-rent',name:'租金位子（景美）',category:'額外費用',qty:1,shippedQty:1,price:2500,unit:'筆',custom:true}],returns:[]}];let sent;
- try{const ui=initBilling({api:async(path,method,body)=>{assert.equal(path,'admin/billing/collect');sent=body;return {...buildBill(body,orders,[],[],[]),id:'test-invoice',paidAt:'now'};},ask:async message=>!message.includes('結帳單已建立'),toast:()=>{},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>{},run:fn=>fn(),csv:()=>{}});elements.get('billingRecordFilter').value='active';ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});
- assert.match(elements.get('billingPerson').innerHTML,/>測試人<\/option>/);assert(!elements.get('billingPerson').innerHTML.includes('未填電話'));assert.equal(elements.get('billingOrderLines').innerHTML,'');assert.equal(elements.get('billingOrderLines').hidden,true);assert(!html.includes('當日批發訂單'));assert(html.indexOf('id="billingOrderLines"')>html.indexOf('id="billingCreatePanel"'));assert.equal(elements.get('createBill').disabled,false);assert(!elements.has('billingDateWeekday'));assert.match(elements.get('billingSummary').innerHTML,/訂單合計<small>含額外費用/);assert.match(elements.get('billingSummary').innerHTML,/退貨抵扣/);assert.equal((elements.get('billingSummary').innerHTML.match(/<p>/g)||[]).length,2);assert(!elements.get('billingSummary').innerHTML.includes('小計'));assert(!elements.get('billingSummary').innerHTML.includes('本次應收'));
- await elements.get('createBill').onclick();assert.equal(sent.rent,0);assert.equal(sent.utilities,0);assert.deepEqual(sent.manualItems,[]);assert.equal(sent.person.phone,'0912345678');assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 2,700/);assert(!elements.get('billDetailBody').innerHTML.includes('0912345678'));
- const bill=buildBill(sent,orders,[],[],[]),rows=billImageRows(bill);assert.equal(bill.payableCents,270000);assert(!rows.some(r=>r.text==='租金'||r.text==='廠電費'||r.text==='手填品項合計'));assert(rows.some(r=>r.name==='租金位子（景美）'));
- orders[0].items[0].market=true;orders[0].items[0].price=0;ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});assert.match(elements.get('billingOrderLines').innerHTML,/data-market=/);assert.equal(elements.get('billingOrderLines').hidden,false);assert(!elements.get('billingOrderLines').innerHTML.includes('租金位子'));assert.equal(elements.get('createBill').disabled,true);elements.get('billingOrderLines').querySelectorAll=()=>[{value:'150',dataset:{market:JSON.stringify(['test-order','p1'])}}];elements.get('billingOrderLines').oninput();assert.equal(elements.get('createBill').disabled,false);await elements.get('createBill').onclick();assert.equal(sent.marketPrices[JSON.stringify(['test-order','p1'])],150);assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 2,800/);
- for(const id of ['billingRentEnabled','billingUtilitiesEnabled','billingRent','billingUtilities'])assert(!elements.has(id));assert(!html.includes('另外加收費用'));assert(!html.includes('退貨金額自動抵扣；超過本次貨款'));
- orders[0].items.push({id:'fee-electricity',name:'電費',category:'額外費用',qty:1,shippedQty:1,price:500,unit:'筆',custom:true});ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});await elements.get('createBill').onclick();assert.equal(sent.rent,0);assert.equal(sent.utilities,0);assert.match(elements.get('billDetailBody').innerHTML,/NT\$ 3,300/);
-
- }finally{delete globalThis.document;}
-});
-
-
 test('結帳日期標示正確星期，不受裝置時區影響',()=>{
  assert.equal(billDateLabel('2026-11-30'),'2026-11-30（週一）');assert.equal(billDateLabel('2026-12-01'),'2026-12-01（週二）');assert.equal(billDateLabel('2026-11-29'),'2026-11-29（週日）');assert.equal(billDateLabel('2026-02-30'),'2026-02-30');
 });
 
 
-test('待處理清單直接核對收款，只需一次確認，取消不寫入資料',async()=>{
- const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),els=new Map(),events={};let lastTask,ui,scrolled=0,acceptPayment=false;const calls=[],questions=[];
- for(const [,id]of html.matchAll(/id="([^"]+)"/g))els.set(id,{value:'',dataset:{},innerHTML:'',textContent:'',disabled:false,open:false,addEventListener(){},querySelectorAll:()=>[],scrollIntoView(){scrolled++;},showModal(){this.open=true;}});
- for(const id of ['billingOpenOrders','billingPaymentSummary','billingQuickPayments'])assert(!els.has(id));
- assert.match(html,/<button id="deleteBillingPerson"[^>]*>[^<]*<\/button><details id="deletedPeoplePanel"/);
+function setup(){
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),els=new Map(),events={};let task;
+ for(const [,id]of html.matchAll(/id="([^"]+)"/g))els.set(id,{value:'',dataset:{},innerHTML:'',textContent:'',disabled:false,open:false,addEventListener(type,fn){this['on'+type]=fn;},querySelectorAll:()=>[],scrollIntoView(){},showModal(){this.open=true;}});
  globalThis.document={getElementById:id=>{assert(els.has(id),id);return els.get(id);},addEventListener:(type,fn)=>events[type]=fn};
- const date='2026-11-28',orders=[{id:'queue-new',name:'待出貨者',phone:'',channel:'order',createdAt:date+'T01:00:00+08:00',status:'new',revision:1,total:500,items:[{id:'p1',name:'商品',qty:5,price:100,unit:'包',picked:false}],returns:[]}];const data={revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]};
- const click=async dataset=>{events.click({target:{closest:()=>({dataset,disabled:false})}});await lastTask;};
- try{ui=initBilling({api:async(path,method,body)=>{calls.push({path,body});assert.equal(body.revision,data.revision);data.revision++;if(path==='admin/billing/collect'){const bill={...buildBill(body,orders,[],data.bills,[]),id:'bill-'+data.revision,paidAt:'now'};data.bills.push(bill);return bill;}assert.equal(path,'admin/billing/paid');const bill=data.bills.find(b=>b.id===body.invoiceId);bill.paidAt='now';return bill;},ask:async message=>{questions.push(message);return acceptPayment;},toast:()=>{},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>ui.update(data),run:fn=>(lastTask=fn()),csv:()=>{}});els.get('billingRecordFilter').value='active';ui.update(data);
- await click({openBillingPerson:JSON.stringify(['待出貨者','']),openBillingDate:date});assert.equal(scrolled,1);assert.equal(els.get('billingDate').value,date);assert.equal(els.get('createBill').disabled,false);
- await els.get('createBill').onclick();assert.equal(calls.length,0);assert.equal(data.bills.length,0);assert(questions[0].includes('確認已收到款項'));
- acceptPayment=true;await els.get('createBill').onclick();assert.equal(calls.length,1);assert.equal(calls[0].path,'admin/billing/collect');assert.equal(data.bills[0].paidAt,'now');assert.equal(data.bills[0].payableCents,50000);assert.match(els.get('billDetailBody').innerHTML,/已收款/);assert.equal(orders[0].status,'new');assert.equal(orders[0].items[0].picked,false);assert(!html.includes('建立每日結帳單'));
-
+ return {html,els,events,run:fn=>(task=fn()),click:async dataset=>{events.click({target:{closest:()=>({dataset,disabled:false})}});await task;}};
+}
+test('同人當日三張原單逐張核對；已收款仍留在近期清單，取消不寫入',async()=>{
+ const h=setup(),date='2026-12-05',orders=Array.from({length:3},(_,i)=>({id:'order-'+i,name:'甲',phone:'',channel:'order',createdAt:date+'T0'+i+':00:00+08:00',status:'new',revision:1,total:100*(i+1),items:[{id:'p1',name:'商品',qty:i+1,price:100,unit:'包'}],returns:[]})),data={revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]};let ui,accept=false;const calls=[];
+ try{ui=initBilling({api:async(path,method,body)=>{calls.push(body);assert.equal(path,'admin/billing/collect');const bill={...buildBill(body,orders,[],data.bills),id:'b'+data.revision++,paidAt:'now'};data.bills.push(bill);return bill;},ask:async()=>accept,toast(){},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>ui.update(data),run:h.run,csv(){}});ui.update(data);
+ assert.match(h.els.get('billingQueueList').innerHTML,/3 張訂單/);assert.match(h.els.get('billingQueueSummary').textContent,/未收款 3 張 · 已收款 0 張/);assert(!h.els.has('createBill'));
+ await h.click({collectOrder:'order-1'});assert.equal(calls.length,0);accept=true;await h.click({collectOrder:'order-1'});
+ assert.deepEqual(calls[0].orderIds,['order-1']);assert.equal(data.bills[0].orders.length,1);assert.equal(data.bills[0].payableCents,20000);assert.equal(orders[1].status,'new');
+ assert.match(h.els.get('billingQueueSummary').textContent,/未收款 2 張 · 已收款 1 張/);assert.match(h.els.get('billingQueueList').innerHTML,/3 張訂單/);assert.match(h.els.get('billingQueueList').innerHTML,/data-collect-order="order-0"/);assert(!h.els.get('billingQueueList').innerHTML.includes('data-collect-order="order-1"'));assert(!h.html.includes('建立每日結帳單'));
+ }finally{delete globalThis.document;}
+});
+test('每張原單時價獨立輸入，租金電費只帶入一次，圖片保留費用品項',async()=>{
+ const h=setup(),orders=[{id:'market-order',name:'乙',phone:'',channel:'order',createdAt:'2026-12-05T00:00:00Z',status:'new',revision:1,items:[{id:'p1',name:'時價豆腐',qty:2,price:0,market:true,unit:'板'},{id:'fee-rent',name:'租金位子（景美）',category:'額外費用',qty:1,price:2500,unit:'筆'},{id:'fee-electricity',name:'電費',category:'額外費用',qty:1,price:500,unit:'筆'}],returns:[]}],data={revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]};let sent;
+ try{const ui=initBilling({api:async(path,method,body)=>{sent=body;return {...buildBill(body,orders,[],[]),id:'market-bill',paidAt:'now'};},ask:async()=>true,toast(){},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>{},run:h.run,csv(){}});ui.update(data);
+ assert.match(h.els.get('billingQueueList').innerHTML,/data-queue-market=/);assert.match(h.els.get('billingQueueList').innerHTML,/data-collect-order="market-order" disabled/);
+ h.els.get('billingQueueList').oninput({target:{closest:()=>({value:'150',dataset:{queueMarket:JSON.stringify(['market-order','p1'])}})}});
+ await h.click({collectOrder:'market-order'});assert.equal(sent.marketPrices[JSON.stringify(['market-order','p1'])],150);assert.equal(sent.rent,0);assert.equal(sent.utilities,0);assert.deepEqual(sent.manualItems,[]);
+ const bill=buildBill(sent,orders,[],[]);assert.equal(bill.payableCents,330000);assert(billImageRows(bill).some(r=>r.name==='租金位子（景美）'));assert.match(h.els.get('billDetailBody').innerHTML,/NT\$ 3,300/);
  }finally{delete globalThis.document;}
 });

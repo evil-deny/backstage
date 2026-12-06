@@ -1,10 +1,11 @@
+import {initElectricity} from './electricity-ui.js?v=20261206';
 import {createAdminNotes} from './admin-notes.js?v=private-notes-20261206';
 import {dailyOrderGroups,aggregateOrderItems,orderDay,formatOrderDay} from './order-groups.js?v=weekday-20261206';
 import {initBonus} from './bonus-ui.js?v=attendance-22-days-20261201';
 import {shippedQuantity,shortageQuantity} from './fulfillment.js?v=shipping-policy-20261206';
 import {initDailySummary} from './daily-summary-ui.js?v=no-company-fees-20261206';
 import {initBackups} from './backup-ui.js?v=quota-20261202';
-import {initBilling} from './billing-ui.js?v=refund-details-20261202';
+import {initBilling} from './billing-ui.js?v=per-order-20261206';
 import {orderLabel,sourceLabel,sourceClass} from './order-display.js';
 import {analyze} from './metrics.js?v=group-shipping-20261204';
 import {catalogOrder} from './catalog-order.js';
@@ -24,7 +25,7 @@ async function api(path,method='GET',body){try{return await FuyuanCloud.request(
 function toast(message){$('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.remove('show'),6000);}
 function showLogin(){$('workspace').hidden=true;$('login').hidden=false;if(!googleLoginMounted){googleLoginMounted=true;$('googleLoginError').textContent='';$('retryGoogleLogin').hidden=true;FuyuanCloud.mountGoogle($('googleSignIn'),async()=>{googleLoginMounted=false;await refresh();},googleLoginError).catch(googleLoginError);}}
 function googleLoginError(e){googleLoginMounted=false;$('googleLoginError').textContent=e.message;$('retryGoogleLogin').hidden=false;}
-async function refresh(){const result=await Promise.all([api('admin/catalog'),api('admin/orders'),api('admin/billing'),api('admin/bonus-settings')]);const catalog=result[0];orders=result[1];paidOrderIds=new Set(result[2].bills.filter(b=>b.paidAt).flatMap(b=>b.orders.map(o=>o.id)));products=catalog.products;deletedProducts=catalog.deletedProducts;catalogRevision=catalog.revision;for(const id of selectedProducts)if(!products.some(p=>p.id===id))selectedProducts.delete(id);products.sort(catalogOrder);$('workspace').hidden=false;$('login').hidden=true;render();billing.update(result[2]);dailySummary.update(orders,result[2].bills,[...products,...deletedProducts]);bonus.update(orders,result[2].bills,result[3]);if(view==='backups')backups.refresh().catch(()=>{});$('updatedAt').textContent='更新於 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'});}
+async function refresh(){const result=await Promise.all([api('admin/catalog'),api('admin/orders'),api('admin/billing'),api('admin/bonus-settings')]);const catalog=result[0];orders=result[1];paidOrderIds=new Set(result[2].bills.filter(b=>b.paidAt).flatMap(b=>b.orders.map(o=>o.id)));products=catalog.products;deletedProducts=catalog.deletedProducts;catalogRevision=catalog.revision;for(const id of selectedProducts)if(!products.some(p=>p.id===id))selectedProducts.delete(id);products.sort(catalogOrder);$('workspace').hidden=false;$('login').hidden=true;render();billing.update(result[2]);electricity.update(orders,result[2]);dailySummary.update(orders,result[2].bills,[...products,...deletedProducts]);bonus.update(orders,result[2].bills,result[3]);if(view==='backups')backups.refresh().catch(()=>{});$('updatedAt').textContent='更新於 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'});}
 const metric=(title,value,sub)=>`<article class="metric"><p>${title}</p><strong>${value}</strong><small>${sub}</small></article>`;
 const empty='<p class="empty">目前沒有符合的資料</p>';
 function paymentBadge(order){const paid=isOrderPaid(order);return `<span class="billing-payment-status ${paid?'is-paid':'is-unpaid'}">${paid?'已付款':'未付款'}</span>`;}
@@ -89,11 +90,12 @@ $('refresh').onclick=()=>run(refresh);$('logout').onclick=()=>run(async()=>{awai
 const bonus=initBonus({api,run,toast,csv});
 const dailySummary=initDailySummary({csv});
 const backups=initBackups({api,run,toast,download});
+const electricity=initElectricity();
 const billing=initBilling({api,ask,toast,getOrders:()=>orders,getProducts:()=>[...products,...deletedProducts],refresh,run,csv});
 async function renderStaff(){const data=await api('admin/staff');$('staffAdmins').textContent=data.admins.join('、');$('staffMembers').innerHTML=data.members.map(m=>`<div class="billing-record"><strong>${esc(m.email)}</strong><button class="danger-link" data-remove-staff="${esc(m.email)}">移除員工</button></div>`).join('')||'<p>尚未加入其他員工。</p>';}
 $('addStaff').onclick=()=>run(async()=>{const button=$('addStaff');button.disabled=true;try{await api('admin/staff','POST',{email:$('staffEmail').value});$('staffEmail').value='';await renderStaff();toast('已加入員工白名單');}finally{button.disabled=false;}});
 $('companyStockSearch').addEventListener('input',renderCompanyStock);
-const views={companyStock:['公司庫存','檢視公司商品的可售庫存，數量以次計算。'],bonus:['獎金累計','每天叫貨逐筆累計，查看每位批發人的達標進度。'],daily:['每日叫貨彙總','彙整當日所有夥伴叫貨，備貨數量一目了然。'],backups:['資料備份','每天自動保存，定期下載到自己的裝置。'],staff:['員工權限','管理可登入員工系統的 Google 信箱。'],billing:['批發結帳','依已出貨訂單結帳，填入時價單價並自動抵扣退貨。'],refunds:['退貨抵扣','查看退貨金額與下次結帳可抵扣的餘額。'],overview:['營運總覽','從每一份訂單，看見生意的變化。'],products:['商品管理','一份商品目錄，同步管理兩個訂購入口。'],orders:['訂單管理','從接單、出貨到退貨，掌握每一筆進度。'],analytics:['商品分析','把銷售紀錄，變成下一次備貨的依據。']};
+const views={electricity:['電費專區','每月應繳 NT$ 10,000，收款後更新已繳與尚欠金額。'],companyStock:['公司庫存','檢視公司商品的可售庫存，數量以次計算。'],bonus:['獎金累計','每天叫貨逐筆累計，查看每位批發人的達標進度。'],daily:['每日叫貨彙總','彙整當日所有夥伴叫貨，備貨數量一目了然。'],backups:['資料備份','每天自動保存，定期下載到自己的裝置。'],staff:['員工權限','管理可登入員工系統的 Google 信箱。'],billing:['批發結帳','依批發人與日期展開訂單，逐張核對收款。'],refunds:['退貨抵扣','查看退貨金額與下次結帳可抵扣的餘額。'],overview:['營運總覽','從每一份訂單，看見生意的變化。'],products:['商品管理','一份商品目錄，同步管理兩個訂購入口。'],orders:['訂單管理','從接單、出貨到退貨，掌握每一筆進度。'],analytics:['商品分析','把銷售紀錄，變成下一次備貨的依據。']};
 document.addEventListener('click',e=>run(async()=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.saveAdminNote){await adminNotes.saveNote(b.dataset.saveAdminNote,b);return;}if(b.dataset.resetAdminNote){adminNotes.reset(b.dataset.resetAdminNote);return;}if(b.dataset.view){view=b.dataset.view;for(const key of Object.keys(views))$(key+'View').hidden=key!==view;document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.dataset.view===view));[$('pageTitle').textContent,$('pageDescription').textContent]=views[view];if(view==='staff')await renderStaff();if(view==='backups')await backups.refresh();}
  if(b.dataset.removeStaff){if(!await ask('確定移除 '+b.dataset.removeStaff+' 的員工權限？'))return;await api('admin/staff/delete','POST',{email:b.dataset.removeStaff});await renderStaff();toast('員工權限已移除');}
  if(b.dataset.image){const p=[...products,...deletedProducts].find(p=>p.id===b.dataset.image);$('imageDialogTitle').textContent=p.name;$('productImagePreview').src=p.image||PRODUCT_FALLBACK;$('productImagePreview').alt=p.name;$('imageDialog').showModal();}
@@ -127,7 +129,7 @@ $('exportProducts').onclick=()=>csv('商品目錄.csv',[['商品編號','商品'
 $('exportAnalysis').onclick=()=>csv('商品銷售分析.csv',[['商品ID','商品','單位','銷售數量','退貨數量','淨數量','淨銷售額'],...analysis.rows.map(r=>[productCode([...products,...deletedProducts].find(p=>p.id===r.id)||{id:r.id}),r.name,r.unit,r.sold,r.returned,r.net,r.revenue])]);
 $('retryGoogleLogin').onclick=()=>{googleLoginMounted=false;showLogin();};
 FuyuanCloud.ready.then(refresh).catch(e=>{if(!e.message.includes('登入'))toast(e.message);});
-setInterval(()=>{if(!document.hidden&&!$('workspace').hidden&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('[data-admin-note]'))refresh().catch(e=>toast(e.message));},60000);
+setInterval(()=>{if(!document.hidden&&!$('workspace').hidden&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('[data-admin-note],[data-queue-market]'))refresh().catch(e=>toast(e.message));},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('workspace').hidden)refresh().catch(e=>toast(e.message));});
 
 $('imageDialog').addEventListener('click',e=>{if(e.target===$('imageDialog'))$('imageDialog').close();});

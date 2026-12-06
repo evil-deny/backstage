@@ -31,7 +31,12 @@ export function buildBill(input,orders,products,bills,manualReturns=[]){
  const person={name:String(input.person?.name??'').trim(),phone:String(input.person?.phone??'').trim()};
  if(!person.name||person.name.length>80||person.phone.length>40)invalid('請選擇或填寫批發人');
  const date=input.date;if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)invalid('請選擇有效結帳日期');
- const chosen=billOrders(orders,bills,person,date);
+ let chosen=billOrders(orders,bills,person,date);
+ if(input.orderIds!==undefined){
+  if(!Array.isArray(input.orderIds)||input.orderIds.length!==1||typeof input.orderIds[0]!=='string')invalid('請一次選擇一張原訂單核對收款');
+  chosen=chosen.filter(o=>input.orderIds.includes(o.id));
+  if(chosen.length!==1)invalid('此訂單已結帳、已取消或不屬於選取的批發人與日期，請重新整理');
+ }
  const lines=chosen.flatMap(o=>o.items.filter(i=>billingQuantity(o,i)>0).map(i=>{
   const key=JSON.stringify([o.id,i.id]),p=products.find(p=>p.id===i.id),unitPriceCents=i.market?cents(input.marketPrices?.[key]):cents(i.price);
   return {id:i.id,orderId:o.id,date:billingDay(o.createdAt),name:i.name,code:i.code??i.id,category:i.category??(i.custom?'客製化品項':p?.category??'未記錄分類'),qty:billingQuantity(o,i),unit:i.unit??'件',unitPriceCents,grossCents:Math.round(billingQuantity(o,i)*unitPriceCents)};

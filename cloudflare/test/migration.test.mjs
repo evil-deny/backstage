@@ -445,3 +445,16 @@ test('布雞送單即自動出貨且混單只扣一次；麻辣臭豆腐獨立�
  const tofu=await post('麻辣專單',[entry('p222',2,'籃(18包)')]);assert.equal(tofu.status,'new');assert.equal(tofu.items[0].picked,false);assert.equal(tofu.items[0].shippedQty,undefined);const shipped=await request('staff/orders/'+tofu.id,{action:'shipGroup',groupKey:'spicy-tofu',revision:1,shipQuantities:[{id:'p222',qty:2}]},staffToken);assert.equal(shipped.status,200);assert.equal(shipped.body.status,'shipped');assert.equal(shipped.body.items[0].shippedQty,2);assert.equal(stock('p222'),98);
  const daily=await post('每日與麻辣混單',[entry('p222',1,'籃(18包)'),entry('p9801',2,'板')]);assert.equal(daily.status,'new');const confirmed=await request('staff/orders/'+daily.id,{action:'shipGroup',groupKey:'spicy-tofu',revision:1,shipQuantities:[{id:'p222',qty:1}]},staffToken);assert.equal(confirmed.status,200);assert.equal(confirmed.body.status,'shipped');assert(confirmed.body.items.every(item=>item.shippedQty===item.qty));assert.equal(stock('p222'),97);assert.equal(stock('p9801'),98);
 });
+
+
+test('同人當日三張訂單只收指定原單，抵扣不重複、電費與員工付款狀態各自獨立',async()=>{
+ const date='2026-12-06',person={name:'逐單收款測試',phone:''},records=Array.from({length:3},(_,i)=>({id:'per-order-'+i,...person,orderedBy:'staff@example.test',channel:'order',createdAt:date+'T01:00:00+08:00',status:'new',revision:1,total:2000,items:[{id:'fee-electricity',name:'電費',category:'額外費用',custom:true,qty:1,price:2000,unit:'筆'}],returns:i===0?[{id:'fee-electricity',name:'電費',qty:0.25,price:2000,unit:'筆',returnedAt:date+'T02:00:00+08:00'}]:[]}));
+ for(const o of records)sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(o.id,'request-'+o.id,JSON.stringify(o),1);
+ const revision=()=>sql.prepare("SELECT revision FROM billing_state WHERE id='main'").get().revision;
+ const post=body=>handleBackstage(new Request('https://api.example.test/api/admin/billing/collect',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({person,date,rent:0,utilities:0,manualItems:[],marketPrices:{},orderRevisions:records.map(o=>({id:o.id,revision:o.revision})),revision:revision(),requestId:crypto.randomUUID(),...body})}),db,config);
+ assert.equal((await post({})).status,400);assert.equal((await post({orderIds:['per-order-0','per-order-1']})).status,400);assert.equal((await post({orderIds:['another-person']})).status,400);
+ const first=await post({orderIds:['per-order-0']});assert.equal(first.status,200);const b=await first.json();assert.deepEqual(b.orders.map(o=>o.id),['per-order-0']);assert.equal(b.creditCents,50000);assert.equal(b.payableCents,150000);
+ assert.equal((await post({orderIds:['per-order-0']})).status,400);
+ const second=await post({orderIds:['per-order-1']});assert.equal(second.status,200);assert.equal((await second.json()).creditCents,0);assert.equal(sql.prepare('SELECT invoice_id FROM billing_claims WHERE order_id=?').get('per-order-2'),undefined);
+ const mine=await handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config),own=await mine.json();assert.equal(own.find(o=>o.id==='per-order-0').paymentStatus,'paid');assert.equal(own.find(o=>o.id==='per-order-1').paymentStatus,'paid');assert.notEqual(own.find(o=>o.id==='per-order-2').paymentStatus,'paid');
+});
