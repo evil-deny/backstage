@@ -7,9 +7,9 @@ import {createAdminNotes} from './admin-notes.js?v=collapsed-20261206';
 import {dailyOrderGroups,aggregateOrderItems,orderDay,formatOrderDay} from './order-groups.js?v=weekday-20261206';
 import {initBonus} from './bonus-ui.js?v=finance-20261206';
 import {shippedQuantity,shortageQuantity} from './fulfillment.js?v=shipping-policy-20261206';
-import {initDailySummary} from './daily-summary-ui.js?v=scheduled-supplies-20261206';
+import {initDailySummary} from './daily-summary-ui.js?v=partner-breakdown-20261206';
 import {initBackups} from './backup-ui.js?v=quota-20261202';
-import {initBilling} from './billing-ui.js?v=finance-20261206';
+import {initBilling} from './billing-ui.js?v=monthly-noodle-20261206';
 import {displayItemName,orderLabel,sourceLabel,sourceClass} from './order-display.js?v=returns-form-20261206';
 import {analyze} from './metrics.js?v=returns-form-20261206';
 import {catalogOrder} from './catalog-order.js';
@@ -95,7 +95,7 @@ function csv(name,rows){const cell=v=>'"'+String(typeof v==='string'&&/^[=+\-@\t
 async function run(fn){try{await fn();}catch(e){toast(e.message);}}
 $('refresh').onclick=()=>run(refresh);$('logout').onclick=()=>run(async()=>{await FuyuanCloud.signOut();products=[];orders=[];showLogin();});
 const bonus=initBonus({api,run,toast,csv});
-const dailySummary=initDailySummary({csv});
+const dailySummary=initDailySummary({csv,toast});
 const backups=initBackups({api,run,toast,download});
 initManualOrder({api,run,refresh,toast});
 const electricity=initElectricity();

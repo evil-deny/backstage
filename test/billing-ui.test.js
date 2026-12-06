@@ -85,3 +85,8 @@ test('收款按鈕未選取時提示，勾選當日可從原單底部完成整�
  await h.click({collectOrder:orders[0].id});assert.equal(calls,1);
  }finally{delete globalThis.document;}
 });
+
+test('退貨抵扣可切換麵腸叫貨月份，列表與所選批發人明細同步更新',()=>{
+ const h=setup(),orders=[{id:'dec',name:'麵腸批發人',phone:'',channel:'order',createdAt:'2026-12-01T00:00:00+08:00',status:'shipped',revision:1,items:[{id:'n',name:'麵腸',qty:2,shippedQty:1,price:180,unit:'5斤'}],returns:[]},{id:'nov',name:'麵腸批發人',phone:'',channel:'order',createdAt:'2026-11-01T00:00:00+08:00',status:'new',revision:1,items:[{id:'n',name:'麵腸',qty:7,price:180,unit:'5斤'}],returns:[]}];
+ try{const ui=initBilling({api(){throw Error('Read only');},ask(){},toast(){},getOrders:()=>orders,getProducts:()=>[],refresh(){},run:h.run,csv(){}});ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});h.els.get('billingPerson').value=JSON.stringify(['麵腸批發人','']);h.els.get('refundOrderMonth').value='2026-12';h.els.get('refundOrderMonth').onchange();assert.match(h.els.get('refundPeople').innerHTML,/class="refund-noodle-total">2 \/ 5斤/);assert.match(h.els.get('refundNoodleSummary').innerHTML,/2026-12.*2 \/ 5斤/);h.els.get('refundOrderMonth').value='2026-11';h.els.get('refundOrderMonth').onchange();assert.match(h.els.get('refundPeople').innerHTML,/class="refund-noodle-total">7 \/ 5斤/);assert.match(h.els.get('refundNoodleSummary').innerHTML,/2026-11.*7 \/ 5斤/);}finally{delete globalThis.document;}
+});
