@@ -7,14 +7,14 @@ export function billAccountEmails(bill,orders,memberEmails=[]){
  const owners=[...new Set(orders.filter(o=>o.channel==='order'&&o.orderedBy&&personKey(o)===personKey(bill.person)&&bill.createdAt&&o.createdAt<=bill.createdAt).map(o=>o.orderedBy))];
  const members=owners.filter(email=>memberEmails.includes(email));return members.length===1?members:owners.length===1?owners:[];
 }
-export function staffAccountSummary(email,orders,bills,settings=defaultBonusSettings(),month,memberEmails=[],attendanceRecords=[]){
+export function staffAccountSummary(email,orders,bills,settings=defaultBonusSettings(),month,memberEmails=[],attendanceRecords=[],returnRecords=[]){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000)throw Object.assign(Error('請選擇有效月份'),{status:400});
  const first=new Date(month+'-01T00:00:00Z'),last=new Date(first);last.setUTCMonth(last.getUTCMonth()+1);last.setUTCDate(0);
  const own=orders.filter(o=>o.channel==='order'&&o.orderedBy===email&&!o.deletedAt),ownIds=new Set(own.map(o=>o.id));
  const related=bills.filter(b=>Array.isArray(b.accountEmails)?b.accountEmails.includes(email):(b.orders||[]).some(o=>ownIds.has(o.id))||billAccountEmails(b,orders,memberEmails).includes(email));
  const paidIds=new Set(related.filter(b=>b.paidAt).flatMap(b=>(b.orders||[]).map(o=>o.id)));
  const unpaid=own.filter(o=>['shipped','returned'].includes(o.status)&&!o.paymentConfirmedAt&&!paidIds.has(o.id)&&(o.total-(o.returns||[]).reduce((s,r)=>s+r.price*r.qty,0)>0||o.items.some(i=>i.market&&shippedQuantity(i)>0)));
- const bonus=bonusSummary(own,related,{...settings,includeFees:false},{from:month+'-01',to:last.toISOString().slice(0,10)});
+ const bonus=bonusSummary(own,related,{...settings,includeFees:false},{from:month+'-01',to:last.toISOString().slice(0,10)},returnRecords.filter(r=>r.orderedBy===email));
  // Attendance is recorded by person; only attach identities uniquely owned by this account.
  const ownKeys=new Set(own.map(personKey)),owners=new Map();for(const order of orders.filter(o=>o.channel==='order'&&o.orderedBy)){const key=personKey(order);if(!owners.has(key))owners.set(key,new Set());owners.get(key).add(order.orderedBy);}
  const states=new Map();for(const record of attendanceRecords.filter(r=>ownKeys.has(r.key)&&owners.get(r.key)?.size===1))for(const [date,status]of Object.entries(record.days||{})){if(!date.startsWith(month)||!['work','rest'].includes(status))continue;if(!states.has(date))states.set(date,new Set());states.get(date).add(status);}

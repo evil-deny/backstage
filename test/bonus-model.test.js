@@ -66,15 +66,14 @@ test('出攤日期即時重算全勤，月份人員自由切換保留草稿，�
 });
 
 
-test('獎金列原始叫貨額與退貨扣除額，扣除後跨門檻則重新計算獎金，退貨回扣原訂單月份',()=>{
- const o=order('bonus-return','2026-11-01T00:00:00Z',[item('n',1000,180),item('fee-rent',1,2700,'額外費用'),item('fee-electricity',1,1000,'額外費用')],{status:'returned',returns:[{id:'n',qty:10,price:180,returnedAt:'2026-12-06T00:00:00Z'},{id:'fee-rent',qty:1,price:2700}]});const rules=defaultBonusSettings();
- const result=bonusSummary([o],[],rules,{from:'2026-11-01',to:'2026-11-30'}),p=result.rows[0];assert.equal(p.grossCents,18000000);assert.equal(p.returnCents,180000);assert.equal(p.amountCents,17820000);assert.equal(p.awardCents,0);assert.equal(p.remainingCents,180000);assert.equal(p.days[0].date,'2026-11-01');assert.equal(p.days[0].grossCents,18000000);assert.equal(p.days[0].returnCents,180000);assert.equal(p.days[0].cumulativeCents,17820000);assert.equal(result.returnCents,180000);
- const december=bonusSummary([o],[],rules,{from:'2026-12-01',to:'2026-12-31'});assert.equal(december.returnCents,0);assert.equal(december.rows.length,0);assert.equal(o.items[0].qty,1000);assert.equal(o.returns[0].qty,10);
- const paidCredit={lines:[],credits:[{orderId:o.id,appliedCents:180000}]};assert.equal(bonusSummary([o],[paidCredit],rules).returnCents,180000);
+test('退貨按實際退貨月份扣除，原訂單月份保留原叫貨額；跨月只扣一次',()=>{
+ const o=order('bonus-return','2026-11-01T00:00:00Z',[item('n',1000,180),item('fee-rent',1,2700,'額外費用')],{status:'returned',returns:[{id:'n',qty:10,price:180,returnedAt:'2026-12-06T00:00:00Z'}]}),rules=defaultBonusSettings(),november=bonusSummary([o],[],rules,{from:'2026-11-01',to:'2026-11-30'}),december=bonusSummary([o],[],rules,{from:'2026-12-01',to:'2026-12-31'});
+ assert.equal(november.grossCents,18000000);assert.equal(november.returnCents,0);assert.equal(november.rows[0].awardCents,200000);assert.equal(december.grossCents,0);assert.equal(december.returnCents,180000);assert.equal(december.amountCents,-180000);assert.equal(december.rows[0].days[0].date,'2026-12-06');assert.equal(december.rows[0].awardCents,0);
+ const same={...o,returns:[{...o.returns[0],returnedAt:'2026-11-20T00:00:00Z'}]},net=bonusSummary([same],[],rules,{from:'2026-11-01',to:'2026-11-30'});assert.equal(net.amountCents,17820000);assert.equal(net.rows[0].awardCents,0);assert.equal(net.rows[0].remainingCents,180000);assert.equal(net.rows[0].days[1].date,'2026-11-20');assert.equal(o.items[0].qty,1000);
 });
 test('獎金退貨採原時價結帳單價，多次退貨逐筆計算；全退歸零、未定時價不編造金額',()=>{
  const o=order('market-return','2026-11-02T00:00:00Z',[{...item('n',10,0),market:true}],{returns:[{id:'n',qty:2,price:999},{id:'n',qty:1,price:999}]});
- let p=bonusSummary([o],[],settings).rows[0];assert.equal(p.unpricedCount,1);assert.equal(p.returnCents,0);
+ let p=bonusSummary([o],[],settings).rows[0];assert.equal(p.unpricedCount,3);assert.equal(p.returnCents,0);
  p=bonusSummary([o],[{lines:[{orderId:o.id,id:'n',unitPriceCents:12345}]}],settings).rows[0];assert.equal(p.grossCents,123450);assert.equal(p.returnCents,37035);assert.equal(p.amountCents,86415);
  const full={...o,returns:[{id:'n',qty:10}]};p=bonusSummary([full],[{lines:[{orderId:o.id,id:'n',unitPriceCents:12345}]}],settings).rows[0];assert.equal(p.amountCents,0);assert.equal(p.awardCents,0);
  assert.equal(bonusSummary([{...o,status:'cancelled'},{...o,id:'deleted',deletedAt:'now'}],[],settings).rows.length,0);

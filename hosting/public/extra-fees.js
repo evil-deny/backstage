@@ -1,4 +1,4 @@
-export const EXTRA_FEES=[{id:'fee-rent',key:'rent',name:'租金位子'},{id:'fee-rent-2',key:'rent2',name:'租金位子（二）'},{id:'fee-electricity',key:'electricity',name:'電費'},{id:'fee-pillar',key:'pillar',name:'柱錢'}];
+export const EXTRA_FEES=[{id:'fee-rent',key:'rent',name:'租金位子'},{id:'fee-rent-2',key:'rent2',name:'租金位子（二）'},{id:'fee-electricity',key:'electricity',name:'廠電費'},{id:'fee-pillar',key:'pillar',name:'柱錢'}];
 const SUPPORTED_FEES=EXTRA_FEES;
 export const RENT_LOCATIONS=['景美','竹北','木柵','內壢','湖口','龍潭','泰山','鳳凰','樹林','南京','竹南','鶯歌','溪州'];
 export const isExtraFee=item=>SUPPORTED_FEES.some(f=>f.id===item.id);
@@ -8,7 +8,7 @@ export function extraFeeItems(amounts){
 }
 export function validateExtraFee(item){
  const f=SUPPORTED_FEES.find(f=>f.id===item.id);if(!f)return null;
- if(item.name!==f.name||item.qty!==1||item.unit!=='筆'||!Number.isSafeInteger(item.price)||item.price<=0||item.price>100000000)invalid();
+ if((item.name!==f.name&&!(f.key==='electricity'&&item.name==='電費'))||item.qty!==1||item.unit!=='筆'||!Number.isSafeInteger(item.price)||item.price<=0||item.price>100000000)invalid();
  return f;
 }
 
@@ -25,7 +25,7 @@ export function requireRentalDetails(amount,details,prefix='rent'){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Object.assign(Error('請選擇有效的租用日期。'),{status:400,field:prefix+'Date'});
  return {name,date};
 }
-export function rentalItemName(item){const fee=EXTRA_FEES.find(f=>f.id===item.id);return fee&&item.name===fee.name&&item.rental?.name&&item.rental?.date?`${fee.name}（${item.rental.name} · ${item.rental.date}）`:item.name;}
+export function rentalItemName(item){const fee=EXTRA_FEES.find(f=>f.id===item.id);if(fee?.key==='electricity')return fee.name;return fee&&item.name===fee.name&&item.rental?.name&&item.rental?.date?`${fee.name}（${item.rental.name} · ${item.rental.date}）`:item.name;}
 
 export const defaultRentalDate=(now=new Date())=>new Date(new Date(now).getTime()+86400000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
 

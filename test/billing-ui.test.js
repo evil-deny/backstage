@@ -29,7 +29,7 @@ function setup(){
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),els=new Map(),events={};let task;
  for(const [,id]of html.matchAll(/id="([^"]+)"/g))els.set(id,{value:'',dataset:{},innerHTML:'',textContent:'',disabled:false,open:false,addEventListener(type,fn){this['on'+type]=fn;},querySelectorAll:()=>[],scrollIntoView(){},showModal(){this.open=true;}});
  globalThis.document={getElementById:id=>{assert(els.has(id),id);return els.get(id);},addEventListener:(type,fn)=>events[type]=fn};
- return {html,els,events,run:fn=>(task=fn()),click:async dataset=>{events.click({target:{closest:()=>({dataset,disabled:false})}});await task;}};
+ return {html,els,events,run:fn=>(task=fn()),click:async dataset=>{events.click({target:{closest:()=>({dataset,disabled:false})},preventDefault(){}});await task;}};
 }
 test('同人當日三張原單逐張核對；收款後自待處理清單移除，收款紀錄保留',async()=>{
  const h=setup(),date='2026-12-05',orders=Array.from({length:3},(_,i)=>({id:'order-'+i,name:'甲',phone:'',channel:'order',createdAt:date+'T0'+i+':00:00+08:00',status:'new',revision:1,total:100*(i+1),items:[{id:'p1',name:'商品',qty:i+1,price:100,unit:'包'}],returns:[]})),data={revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]};let ui,accept=false;const calls=[];
@@ -74,5 +74,14 @@ test('待處理跨日勾選顯示應收總額，確認後各原單收款，歷�
  for(const id of ['a','b','c'])h.els.get('billingQueueList').onchange({target:{closest:()=>({dataset:{selectBillingOrder:id},checked:true})}});
  assert.match(h.els.get('billingSelectionSummary').innerHTML,/已勾選 3 張/);assert.match(h.els.get('billingSelectionSummary').innerHTML,/應收總額 NT\$ 300/);assert.equal(h.els.get('collectBillingSelection').disabled,false);
  await h.els.get('collectBillingSelection').onclick();assert.equal(calls,0);accept=true;await h.els.get('collectBillingSelection').onclick();assert.equal(calls,1);assert.match(h.els.get('billingQueueSummary').textContent,/未收款 0 張/);assert.match(h.els.get('billingHistory').innerHTML,/當日已收款 NT\$ 200/);assert.match(h.els.get('billingHistory').innerHTML,/當日已收款 NT\$ 100/);assert.equal((h.els.get('billingHistory').innerHTML.match(/class="billing-history-day"/g)||[]).length,2);for(const id of ['a','b','c'])assert(h.els.get('billingHistory').innerHTML.includes('<h3>'+id+'</h3>'));
+ }finally{delete globalThis.document;}
+});
+
+test('收款按鈕未選取時提示，勾選當日可從原單底部完成整批收款',async()=>{
+ const h=setup(),orders=[1,2].map(n=>({id:'day-select-'+n,name:'勾選測試',phone:'',channel:'order',status:'new',createdAt:'2026-12-06T00:00:00+08:00',revision:1,total:100,items:[{id:'a',name:'商品',qty:1,price:100,unit:'包'}],returns:[]})),data={revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]},notices=[];let calls=0;
+ try{const ui=initBilling({api:async(path,method,body)=>{calls++;assert.equal(path,'admin/billing/collect-batch');assert.deepEqual(new Set(body.orderIds),new Set(orders.map(o=>o.id)));assert.equal(body.expectedPayableCents,20000);return {bills:[]};},ask:async()=>true,toast:message=>notices.push(message),getOrders:()=>orders,getProducts:()=>[],refresh:async()=>{},run:h.run,csv(){}});ui.update(data);
+ await h.els.get('collectBillingSelection').onclick();assert.equal(calls,0);assert.match(notices.at(-1),/勾選/);
+ const match=h.els.get('billingQueueList').innerHTML.match(/data-select-billing-day="([^"]+)"/);assert(match);await h.click({selectBillingDay:match[1].replaceAll('&quot;','"')});assert.match(h.els.get('billingSelectionSummary').innerHTML,/已勾選 2 張/);assert.match(h.els.get('billingSelectionSummary').innerHTML,/NT\$ 200/);
+ await h.click({collectOrder:orders[0].id});assert.equal(calls,1);
  }finally{delete globalThis.document;}
 });

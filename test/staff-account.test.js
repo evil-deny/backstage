@@ -35,7 +35,7 @@ test('本人全勤加上補貨獎金，跨名稱只算一次且不取其他帳�
 });
 
 
-test('員工獎金同步分列叫貨與退貨，回扣原月份，補貨門檻按淨額且全勤獨立',()=>{
+test('員工獎金依退貨日期扣除，原叫貨月不回扣，全勤獎金獨立',()=>{
  const o=order('returns',{items:[{id:'n',qty:1000,price:180,category:'兩天一次'}],returns:[{id:'n',qty:10,price:180,returnedAt:'2026-12-06T00:00:00Z'}]}),days=Object.fromEntries(Array.from({length:22},(_,i)=>['2026-11-'+String(i+1).padStart(2,'0'),'work'])),attendance=[{key:JSON.stringify(['甲','']),days}];
- const result=staffAccountSummary(email,[o],[],settings,'2026-11',[],attendance);assert.equal(result.bonus.grossCents,18000000);assert.equal(result.bonus.returnCents,180000);assert.equal(result.bonus.amountCents,17820000);assert.equal(result.bonus.awardCents,0);assert.equal(result.bonus.attendance.awardCents,200000);assert.equal(result.bonus.totalAwardCents,200000);assert.equal(staffAccountSummary(email,[o],[],settings,'2026-12').bonus.returnCents,0);
+ const result=staffAccountSummary(email,[o],[],settings,'2026-11',[],attendance);assert.equal(result.bonus.grossCents,18000000);assert.equal(result.bonus.returnCents,0);assert.equal(result.bonus.amountCents,18000000);assert.equal(result.bonus.awardCents,200000);assert.equal(result.bonus.totalAwardCents,400000);assert.equal(staffAccountSummary(email,[o],[],settings,'2026-12').bonus.returnCents,180000);
 });
