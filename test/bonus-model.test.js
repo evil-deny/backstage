@@ -16,7 +16,7 @@ test('每天每人跨分類累加、排除取消刪除顧客與額外費用',()=
  assert.equal(bonusSummary(orders,[],{...settings,includeFees:true}).amountCents,272000);
  assert.equal(bonusSummary(orders.filter(o=>o.id!=='b'),[],settings).rows.find(p=>p.name==='甲').awardCents,1000);
 });
-test('依台灣下單日篩選，時價採結帳實價，原始叫貨量不受出貨退貨改動',()=>{
+test('依台灣下單日篩選，時價採結帳實價，原始叫貨量不受少出貨改動',()=>{
  const orders=[order('a','2026-10-31T16:01:00Z',[{...item('market',5,0),market:true,shippedQty:3}]),order('b','2026-11-01T15:59:00Z',[item('unknown',1,0)]),order('c','2026-11-01T16:00:00Z',[item('fixed',1,999)])];
  const bills=[{lines:[{orderId:'a',id:'market',unitPriceCents:2500}]}];const r=bonusSummary(orders,bills,settings,{from:'2026-11-01',to:'2026-11-01'});assert.equal(r.rows[0].orderCount,2);assert.equal(r.amountCents,12500);assert.equal(r.unpricedCount,1);assert.equal(r.rows[0].days[0].date,'2026-11-01');assert.equal(r.rows[0].awardCents,1000);
 });
@@ -63,4 +63,19 @@ test('出攤日期即時重算全勤，月份人員自由切換保留草稿，�
  fail=false;await ids.get('saveBonusAttendance').onclick();assert.deepEqual(requests.at(-1).days,{'2026-10-01':'rest','2026-11-02':'work'});assert.equal(record.days['2026-10-02'],'work');assert.equal(ids.get('saveBonusAttendance').disabled,true);assert(!ids.get('bonusAttendanceStatus').textContent.includes('尚未儲存'));ui.update(orders,[],initial);assert.equal(ids.get('saveBonusAttendance').disabled,true);
  ids.get('bonusMonth').value='2026-10';ids.get('bonusMonth').onchange();assert.match(ids.get('bonusPeople').innerHTML,/21 天/);assert(!ids.get('bonusPeople').innerHTML.includes('未儲存預覽'));
  }finally{delete globalThis.document;}
+});
+
+
+test('獎金列原始叫貨額與退貨扣除額，扣除後跨門檻則重新計算獎金，退貨回扣原訂單月份',()=>{
+ const o=order('bonus-return','2026-11-01T00:00:00Z',[item('n',1000,180),item('fee-rent',1,2700,'額外費用'),item('fee-electricity',1,1000,'額外費用')],{status:'returned',returns:[{id:'n',qty:10,price:180,returnedAt:'2026-12-06T00:00:00Z'},{id:'fee-rent',qty:1,price:2700}]});const rules=defaultBonusSettings();
+ const result=bonusSummary([o],[],rules,{from:'2026-11-01',to:'2026-11-30'}),p=result.rows[0];assert.equal(p.grossCents,18000000);assert.equal(p.returnCents,180000);assert.equal(p.amountCents,17820000);assert.equal(p.awardCents,0);assert.equal(p.remainingCents,180000);assert.equal(p.days[0].date,'2026-11-01');assert.equal(p.days[0].grossCents,18000000);assert.equal(p.days[0].returnCents,180000);assert.equal(p.days[0].cumulativeCents,17820000);assert.equal(result.returnCents,180000);
+ const december=bonusSummary([o],[],rules,{from:'2026-12-01',to:'2026-12-31'});assert.equal(december.returnCents,0);assert.equal(december.rows.length,0);assert.equal(o.items[0].qty,1000);assert.equal(o.returns[0].qty,10);
+ const paidCredit={lines:[],credits:[{orderId:o.id,appliedCents:180000}]};assert.equal(bonusSummary([o],[paidCredit],rules).returnCents,180000);
+});
+test('獎金退貨採原時價結帳單價，多次退貨逐筆計算；全退歸零、未定時價不編造金額',()=>{
+ const o=order('market-return','2026-11-02T00:00:00Z',[{...item('n',10,0),market:true}],{returns:[{id:'n',qty:2,price:999},{id:'n',qty:1,price:999}]});
+ let p=bonusSummary([o],[],settings).rows[0];assert.equal(p.unpricedCount,1);assert.equal(p.returnCents,0);
+ p=bonusSummary([o],[{lines:[{orderId:o.id,id:'n',unitPriceCents:12345}]}],settings).rows[0];assert.equal(p.grossCents,123450);assert.equal(p.returnCents,37035);assert.equal(p.amountCents,86415);
+ const full={...o,returns:[{id:'n',qty:10}]};p=bonusSummary([full],[{lines:[{orderId:o.id,id:'n',unitPriceCents:12345}]}],settings).rows[0];assert.equal(p.amountCents,0);assert.equal(p.awardCents,0);
+ assert.equal(bonusSummary([{...o,status:'cancelled'},{...o,id:'deleted',deletedAt:'now'}],[],settings).rows.length,0);
 });

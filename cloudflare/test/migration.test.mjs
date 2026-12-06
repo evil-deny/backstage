@@ -469,3 +469,10 @@ test('員工退貨未結帳也立即產生抵扣，跨原單收款與稍後收�
  const first=await collect(next.id);assert.equal(first.status,200);const a=await first.json();assert.equal(a.creditCents,20000);assert.equal(a.carryCents,16000);
  const second=await collect(source.id);assert.equal(second.status,200);const b=await second.json();assert.equal(b.creditCents,16000);assert.equal(b.payableCents,56000);assert.equal(returnCredits([updated,next],[a,b],person)[0].remainingCents,0);
 });
+
+
+test('員工獎金API分列原額與退貨淨額並回扣原月份，顯示改動不影響原訂單或收款記錄',async()=>{
+ const get=()=>handleBackstage(new Request('https://api.example.test/api/staff/account-summary?month=2026-11',{headers:{Authorization:'Bearer '+staffToken}}),db,config);const before=await(await get()).json();
+ const o={id:'bonus-net-return',name:'獎金退貨測試',phone:'',orderedBy:'staff@example.test',channel:'order',createdAt:'2026-11-01T00:00:00Z',status:'returned',revision:1,total:180000,items:[{id:'n',name:'麵腸',qty:1000,price:180,category:'兩天一次',unit:'包'}],returns:[{id:'n',name:'麵腸',qty:10,price:180,returnedAt:'2026-12-06T00:00:00Z'}]};sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(o.id,'request-'+o.id,JSON.stringify(o),1);
+ const response=await get();assert.equal(response.status,200);const after=await response.json();assert.equal(after.bonus.grossCents-before.bonus.grossCents,18000000);assert.equal(after.bonus.returnCents-before.bonus.returnCents,180000);assert.equal(after.bonus.amountCents-before.bonus.amountCents,17820000);assert.equal(JSON.parse(sql.prepare('SELECT body FROM order_records WHERE id=?').get(o.id).body).total,180000);
+});

@@ -20,20 +20,22 @@ export function bonusSummary(orders,bills,settings,{from='',to=''}={}){
  for(const order of orders){
   if(order.channel!=='order'||order.deletedAt||!['new','picking','shipped','returned'].includes(order.status))continue;
   const date=day(order.createdAt);if(from&&date<from||to&&date>to)continue;
-  let amountCents=0,unpricedCount=0,included=false;
+  let grossCents=0,returnCents=0,unpricedCount=0,included=false;
   for(const item of order.items){
-   if(!settings.includeFees&&(item.category==='額外費用'||item.fee||['fee-rent','fee-electricity'].includes(item.id)))continue;
+   if(!settings.includeFees&&(item.category==='額外費用'||item.fee||['fee-rent','fee-rent-2','fee-electricity'].includes(item.id)))continue;
    included=true;const price=item.market||item.price===0?prices.get(JSON.stringify([order.id,item.id])):Math.round(item.price*100);
-   if(!Number.isSafeInteger(price)||price<0){unpricedCount++;continue;}amountCents+=Math.round(price*item.qty);
+   if(!Number.isSafeInteger(price)||price<0){unpricedCount++;continue;}grossCents+=Math.round(price*item.qty);
+   returnCents+=(order.returns||[]).filter(r=>r.id===item.id).reduce((sum,r)=>sum+Math.round(price*r.qty),0);
   }
   if(!included)continue;
-  const key=personKey(order),person=people.get(key)||{key,name:order.name,phone:order.phone||'',amountCents:0,unpricedCount:0,orderCount:0,days:new Map()};
-  const entry=person.days.get(date)||{date,amountCents:0,unpricedCount:0,orderCount:0};entry.amountCents+=amountCents;entry.unpricedCount+=unpricedCount;entry.orderCount++;person.days.set(date,entry);
-  person.amountCents+=amountCents;person.unpricedCount+=unpricedCount;person.orderCount++;
+  const amountCents=grossCents-returnCents;
+  const key=personKey(order),person=people.get(key)||{key,name:order.name,phone:order.phone||'',grossCents:0,returnCents:0,amountCents:0,unpricedCount:0,orderCount:0,days:new Map()};
+  const entry=person.days.get(date)||{date,grossCents:0,returnCents:0,amountCents:0,unpricedCount:0,orderCount:0};entry.grossCents+=grossCents;entry.returnCents+=returnCents;entry.amountCents+=amountCents;entry.unpricedCount+=unpricedCount;entry.orderCount++;person.days.set(date,entry);
+  person.grossCents+=grossCents;person.returnCents+=returnCents;person.amountCents+=amountCents;person.unpricedCount+=unpricedCount;person.orderCount++;
   if(!Number.isSafeInteger(person.amountCents))invalid('累計金額超過可計算上限，請縮小日期範圍');people.set(key,person);
  }
  const rows=[...people.values()].map(person=>{let cumulativeCents=0,pending=0;return {...person,...awardProgress(person.amountCents,settings),days:[...person.days.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(entry=>{cumulativeCents+=entry.amountCents;pending+=entry.unpricedCount;return {...entry,cumulativeCents,cumulativeUnpricedCount:pending,...awardProgress(cumulativeCents,settings)};})};}).sort((a,b)=>b.amountCents-a.amountCents||a.name.localeCompare(b.name,'zh-Hant'));
- return {rows,amountCents:rows.reduce((s,p)=>s+p.amountCents,0),awardCents:rows.reduce((s,p)=>s+p.awardCents,0),unpricedCount:rows.reduce((s,p)=>s+p.unpricedCount,0),qualified:rows.filter(p=>p.achieved>0).length};
+ return {rows,grossCents:rows.reduce((s,p)=>s+p.grossCents,0),returnCents:rows.reduce((s,p)=>s+p.returnCents,0),amountCents:rows.reduce((s,p)=>s+p.amountCents,0),awardCents:rows.reduce((s,p)=>s+p.awardCents,0),unpricedCount:rows.reduce((s,p)=>s+p.unpricedCount,0),qualified:rows.filter(p=>p.achieved>0).length};
 }
 
 export function attendanceCalendar(month){
