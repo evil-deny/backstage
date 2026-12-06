@@ -30,13 +30,13 @@ function setup(){
  globalThis.document={getElementById:id=>{assert(els.has(id),id);return els.get(id);},addEventListener:(type,fn)=>events[type]=fn};
  return {html,els,events,run:fn=>(task=fn()),click:async dataset=>{events.click({target:{closest:()=>({dataset,disabled:false})}});await task;}};
 }
-test('同人當日三張原單逐張核對；已收款仍留在近期清單，取消不寫入',async()=>{
+test('同人當日三張原單逐張核對；收款後自待處理清單移除，收款紀錄保留',async()=>{
  const h=setup(),date='2026-12-05',orders=Array.from({length:3},(_,i)=>({id:'order-'+i,name:'甲',phone:'',channel:'order',createdAt:date+'T0'+i+':00:00+08:00',status:'new',revision:1,total:100*(i+1),items:[{id:'p1',name:'商品',qty:i+1,price:100,unit:'包'}],returns:[]})),data={revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]};let ui,accept=false;const calls=[];
  try{ui=initBilling({api:async(path,method,body)=>{calls.push(body);assert.equal(path,'admin/billing/collect');const bill={...buildBill(body,orders,[],data.bills),id:'b'+data.revision++,paidAt:'now'};data.bills.push(bill);return bill;},ask:async()=>accept,toast(){},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>ui.update(data),run:h.run,csv(){}});ui.update(data);
- assert.match(h.els.get('billingQueueList').innerHTML,/3 張訂單/);assert.match(h.els.get('billingQueueSummary').textContent,/未收款 3 張 · 已收款 0 張/);assert(!h.els.has('createBill'));
+ assert.match(h.els.get('billingQueueList').innerHTML,/3 張訂單/);assert.match(h.els.get('billingQueueSummary').textContent,/未收款 3 張 · 1 位批發人/);assert(!h.els.has('createBill'));
  await h.click({collectOrder:'order-1'});assert.equal(calls.length,0);accept=true;await h.click({collectOrder:'order-1'});
  assert.deepEqual(calls[0].orderIds,['order-1']);assert.equal(data.bills[0].orders.length,1);assert.equal(data.bills[0].payableCents,20000);assert.equal(orders[1].status,'new');
- assert.match(h.els.get('billingQueueSummary').textContent,/未收款 2 張 · 已收款 1 張/);assert.match(h.els.get('billingQueueList').innerHTML,/3 張訂單/);assert.match(h.els.get('billingQueueList').innerHTML,/data-collect-order="order-0"/);assert(!h.els.get('billingQueueList').innerHTML.includes('data-collect-order="order-1"'));assert(!h.html.includes('建立每日結帳單'));
+ assert.match(h.els.get('billingQueueSummary').textContent,/未收款 2 張 · 1 位批發人/);assert.match(h.els.get('billingQueueList').innerHTML,/2 張訂單/);assert.match(h.els.get('billingHistory').innerHTML,/已收款/);assert(!h.els.get('billingQueueList').innerHTML.includes('data-billing-original="order-1"'));assert.match(h.els.get('billingQueueList').innerHTML,/data-collect-order="order-0"/);assert(!h.els.get('billingQueueList').innerHTML.includes('data-collect-order="order-1"'));assert(!h.html.includes('建立每日結帳單'));
  }finally{delete globalThis.document;}
 });
 test('每張原單時價獨立輸入，租金電費只帶入一次，圖片保留費用品項',async()=>{
@@ -46,5 +46,17 @@ test('每張原單時價獨立輸入，租金電費只帶入一次，圖片保�
  h.els.get('billingQueueList').oninput({target:{closest:()=>({value:'150',dataset:{queueMarket:JSON.stringify(['market-order','p1'])}})}});
  await h.click({collectOrder:'market-order'});assert.equal(sent.marketPrices[JSON.stringify(['market-order','p1'])],150);assert.equal(sent.rent,0);assert.equal(sent.utilities,0);assert.deepEqual(sent.manualItems,[]);
  const bill=buildBill(sent,orders,[],[]);assert.equal(bill.payableCents,330000);assert(billImageRows(bill).some(r=>r.name==='租金位子（景美）'));assert.match(h.els.get('billDetailBody').innerHTML,/NT\$ 3,300/);
+ }finally{delete globalThis.document;}
+});
+
+
+test('待處理區塊用批發人下拉選單，只列未收款原單，全部選項恢復完整清單',()=>{
+ const h=setup(),base={phone:'',channel:'order',createdAt:'2026-12-06T00:00:00Z',status:'new',revision:1,total:100,items:[{id:'p1',name:'商品',qty:1,price:100,unit:'包'}],returns:[]},orders=[{...base,id:'a',name:'小齊'},{...base,id:'b',name:'王老闆'},{...base,id:'c',name:'小齊',paymentConfirmedAt:'now'},{...base,id:'d',name:'小齊'}],paid={...buildBill({person:{name:'小齊',phone:''},date:'2026-12-06',orderIds:['d'],rent:0,utilities:0,manualItems:[],marketPrices:{}},orders,[],[]),id:'paid',paidAt:'now'};
+ try{const ui=initBilling({api(){throw Error('Selection must not write');},ask(){},toast(){},getOrders:()=>orders,getProducts:()=>[],refresh(){},run:h.run,csv(){}});ui.update({revision:0,bills:[paid],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});
+ assert.match(h.html,/<select id="billingQueuePerson"/);assert(h.html.indexOf('id="billingQueuePerson"')>h.html.indexOf('<h2>待處理訂單</h2>'));assert(h.html.indexOf('id="billingQueuePerson"')<h.html.indexOf('id="billingQueueList"'));
+ assert.match(h.els.get('billingQueueSummary').textContent,/未收款 2 張 · 2 位批發人/);
+ h.els.get('billingQueuePerson').value=JSON.stringify(['小齊','']);h.els.get('billingQueuePerson').onchange();assert.match(h.els.get('billingQueueSummary').textContent,/未收款 1 張 · 1 位批發人/);assert(!h.els.get('billingQueueList').innerHTML.includes('王老闆'));for(const id of ['c','d'])assert(!h.els.get('billingQueueList').innerHTML.includes('data-billing-original="'+id+'"'));
+ orders.find(o=>o.id==='a').paymentConfirmedAt='now';ui.update({revision:1,bills:[paid],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});assert.match(h.els.get('billingQueueList').innerHTML,/這位批發人目前沒有未收款訂單/);
+ h.els.get('billingQueuePerson').value='';h.els.get('billingQueuePerson').onchange();assert.match(h.els.get('billingQueueSummary').textContent,/未收款 1 張/);assert(h.els.get('billingQueueList').innerHTML.includes('王老闆'));
  }finally{delete globalThis.document;}
 });

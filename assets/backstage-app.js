@@ -5,7 +5,7 @@ import {initBonus} from './bonus-ui.js?v=attendance-22-days-20261201';
 import {shippedQuantity,shortageQuantity} from './fulfillment.js?v=shipping-policy-20261206';
 import {initDailySummary} from './daily-summary-ui.js?v=scheduled-supplies-20261206';
 import {initBackups} from './backup-ui.js?v=quota-20261202';
-import {initBilling} from './billing-ui.js?v=immediate-returns-20261206';
+import {initBilling} from './billing-ui.js?v=unpaid-select-20261206';
 import {orderLabel,sourceLabel,sourceClass} from './order-display.js';
 import {analyze} from './metrics.js?v=group-shipping-20261204';
 import {catalogOrder} from './catalog-order.js';

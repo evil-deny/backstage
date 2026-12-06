@@ -1,4 +1,4 @@
-import {billingQueue} from './billing-queue.js?v=per-order-20261206';
+import {billingQueue} from './billing-queue.js?v=unpaid-select-20261206';
 import {billDateLabel} from './billing-date.js?v=20261130';
 import {renderBillImages} from './billing-image.js?v=weekday-20261130';
 import {billingDay,personKey,billingQuantity,returnCredits,buildBill} from './billing-model.js?v=immediate-returns-20261206';
@@ -39,9 +39,12 @@ export function initBilling({api,ask,toast,getOrders,getProducts,refresh,run,csv
  }
  function renderBillingQueue(){
   const container=$('billingQueueList'),expanded=new Set([...container.querySelectorAll('details[open][data-billing-group]')].map(el=>el.dataset.billingGroup));
-  const list=billingQueue(getOrders(),data.bills),entries=list.flatMap(g=>g.orders),unpaid=entries.filter(e=>!e.paid).length;
-  $('billingQueueSummary').textContent=`近期訂單收款情形 · 未收款 ${unpaid} 張 · 已收款 ${entries.length-unpaid} 張`;
-  container.innerHTML=list.map(group=>{const key=personKey(group.person),disabled=data.deletedPeople.some(p=>p.key===key)||(data.removedPersonKeys||[]).includes(key);return `<details class="billing-day" data-billing-group="${esc(group.key)}" ${expanded.has(group.key)?'open':''}><summary><div><strong>${esc(group.person.name)}</strong><span>${esc(billDateLabel(group.date))}</span></div><div><b>${group.orders.length} 張訂單</b><span class="billing-payment-status is-unpaid">未收款 ${group.orders.length-group.paidCount}</span><span class="billing-payment-status is-paid">已收款 ${group.paidCount}</span></div></summary>${disabled?'<p class="billing-warning">請先還原批發人名單。</p>':''}${group.orders.map(entry=>orderReview(entry,disabled)).join('')}</details>`;}).join('')||'<p class="empty">目前沒有有效的批發訂單。</p>';
+  const selector=$('billingQueuePerson'),selected=selector.value,options=new Map();
+  for(const group of billingQueue(getOrders(),data.bills)){const key=personKey(group.person);if(!data.deletedPeople.some(p=>p.key===key)&&!(data.removedPersonKeys||[]).includes(key))options.set(key,group.person.name);}
+  selector.innerHTML='<option value="">全部批發人</option>'+[...options].sort((a,b)=>a[1].localeCompare(b[1],'zh-TW')).map(([key,name])=>`<option value="${esc(key)}">${esc(name)}</option>`).join('');selector.value=options.has(selected)?selected:'';
+  const list=billingQueue(getOrders(),data.bills,{person:selector.value,unpaidOnly:true}),entries=list.flatMap(g=>g.orders),peopleCount=new Set(list.map(g=>personKey(g.person))).size;
+  $('billingQueueSummary').textContent=`未收款 ${entries.length} 張 · ${peopleCount} 位批發人`;
+  container.innerHTML=list.map(group=>{const key=personKey(group.person),disabled=data.deletedPeople.some(p=>p.key===key)||(data.removedPersonKeys||[]).includes(key);return `<details class="billing-day" data-billing-group="${esc(group.key)}" ${expanded.has(group.key)?'open':''}><summary><div><strong>${esc(group.person.name)}</strong><span>${esc(billDateLabel(group.date))}</span></div><div><b>${group.orders.length} 張訂單</b><span class="billing-payment-status is-unpaid">未收款 ${group.orders.length-group.paidCount}</span></div></summary>${disabled?'<p class="billing-warning">請先還原批發人名單。</p>':''}${group.orders.map(entry=>orderReview(entry,disabled)).join('')}</details>`;}).join('')||`<p class="empty">${selector.value?'這位批發人目前沒有未收款訂單。':'目前沒有未收款訂單。'}</p>`;
  }
  const hasPrepayment=b=>b.orders.some(ref=>getOrders().some(o=>o.id===ref.id&&o.paymentConfirmedAt));
  function renderHistory(){renderBillingQueue();const deleted=$('billingRecordFilter').value==='deleted',list=data.bills.filter(b=>personKey(b.person)===personKey(person())&&!!b.deletedAt===deleted&&(!$('billingDate').value||b.date===$('billingDate').value));$('billingHistory').innerHTML=list.map(b=>`<article class="billing-record ${b.deletedAt?'deleted-billing-record':''}"><div><strong>${esc(billDateLabel(b.date))} · ${esc(b.person.name)}</strong> <span class="billing-payment-status ${b.paidAt?'is-paid':'is-unpaid'}">${b.paidAt?'✓ 已收款':'● 未收款'}</span>${b.deletedAt?' <span class="badge">已刪除</span>':''}<small>JS-${esc(b.id.slice(0,8).toUpperCase())} · ${b.orders.length} 筆訂單 · ${money(b.payableCents)}</small>${hasPrepayment(b)?'<small class="billing-warning">含已先收款訂單，請核對已收金額，勿重複收取。</small>':''}</div><div class="product-actions"><button data-show-bill="${esc(b.id)}">查看收款明細</button>${b.deletedAt?`<button data-restore-bill="${esc(b.id)}">還原紀錄</button>`:`${b.paidAt?'':`<button class="billing-pay-button" data-pay-bill="${esc(b.id)}">✓ 標記已收款</button>`}<button class="danger-link" data-delete-bill="${esc(b.id)}">刪除紀錄</button>`}</div></article>`).join('')||'<p class="empty">沒有符合的結帳紀錄</p>';}
@@ -58,6 +61,7 @@ export function initBilling({api,ask,toast,getOrders,getProducts,refresh,run,csv
  $('billingDate').value='';$('refundManualDate').value=today();
  $('billingPerson').onchange=()=>{if(dirty&&!window.confirm('切換批發人會清除尚未確認的時價與費用資料，確定切換？')){const previous=$('billingPerson').dataset.previous;if(previous!==undefined)$('billingPerson').value=previous;return;}$('billingPerson').dataset.previous=$('billingPerson').value;$('deleteBillingPerson').disabled=!$('billingPerson').value;resetDraft();};
  $('billingDate').onchange=renderHistory;
+ $('billingQueuePerson').addEventListener('change',renderBillingQueue);
  $('billingQueueList').addEventListener('input',e=>{
   const field=e.target.closest('[data-queue-market]');if(!field)return;
   const [orderId]=JSON.parse(field.dataset.queueMarket),prices=marketDrafts.get(orderId)||{};
