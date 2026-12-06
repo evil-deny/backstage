@@ -1,4 +1,4 @@
-import {billDateLabel} from '../assets/billing-date.js';
+import {billDateLabel,orderDateTimeLabel} from '../assets/billing-date.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -15,7 +15,7 @@ test('查看退貨明細切換正確人員並捲到明細，數量與包裝單�
  try{const ui=initBilling({api:async()=>{throw Error('Read-only action');},ask:async()=>true,toast(){},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>{},run:fn=>(task=fn()),csv(){}});
  ui.update({revision:0,bills:[bill],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});
  events.click({target:{closest:()=>({dataset:{refundPerson:JSON.stringify(['小齊',''])}})}});await task;
- assert.match(els.get('refundPersonTitle').textContent,/小齊 · 退貨抵扣明細/);assert.match(els.get('refundDetails').innerHTML,/<td>1 \/ 5斤<\/td>/);assert.match(els.get('refundDetails').innerHTML,/NT\$ 180/);
+ assert.match(els.get('refundPersonTitle').textContent,/小齊 · 退貨抵扣明細/);assert.match(els.get('refundDetails').innerHTML,/<td>1 \/ 5斤<\/td>/);assert.match(els.get('refundDetails').innerHTML,/NT\$ 180/);assert.match(els.get('refundDetails').innerHTML,/<strong>refund-order<\/strong>/);assert.match(els.get('refundDetails').innerHTML,/2026\/12\/02（三）00:00/);
  ui.update({revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});assert.match(els.get('refundDetails').innerHTML,/NT\$ 180/);assert.match(els.get('refundPeople').innerHTML,/NT\$ 180/);assert.equal(scroll.id,'refundDetailPanel');assert.deepEqual(scroll.options,{behavior:'smooth',block:'start'});assert.equal(focus.id,'refundPersonTitle');assert.equal(focus.options.preventScroll,true);
  }finally{delete globalThis.document;}
 });
@@ -59,4 +59,9 @@ test('待處理區塊用批發人下拉選單，只列未收款原單，全部�
  orders.find(o=>o.id==='a').paymentConfirmedAt='now';ui.update({revision:1,bills:[paid],manualReturns:[],deletedPeople:[],removedPersonKeys:[]});assert.match(h.els.get('billingQueueList').innerHTML,/這位批發人目前沒有未收款訂單/);
  h.els.get('billingQueuePerson').value='';h.els.get('billingQueuePerson').onchange();assert.match(h.els.get('billingQueueSummary').textContent,/未收款 1 張/);assert(h.els.get('billingQueueList').innerHTML.includes('王老闆'));
  }finally{delete globalThis.document;}
+});
+
+
+test('退貨明細的原下單時間使用台灣時區，跨日仍標示正確星期',()=>{
+ assert.equal(orderDateTimeLabel('2026-12-01T16:35:00Z'),'2026/12/02（三）00:35');assert.equal(orderDateTimeLabel('2026-12-06T15:59:00Z'),'2026/12/06（日）23:59');assert.equal(orderDateTimeLabel(null),'下單時間未提供');assert.equal(orderDateTimeLabel('invalid'),'下單時間未提供');
 });

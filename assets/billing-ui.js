@@ -1,5 +1,5 @@
 import {billingQueue} from './billing-queue.js?v=unpaid-select-20261206';
-import {billDateLabel} from './billing-date.js?v=20261130';
+import {billDateLabel,orderDateTimeLabel} from './billing-date.js?v=refund-order-20261206';
 import {renderBillImages} from './billing-image.js?v=weekday-20261130';
 import {billingDay,personKey,billingQuantity,returnCredits,buildBill} from './billing-model.js?v=immediate-returns-20261206';
 import {orderLabel} from './order-display.js';
@@ -51,7 +51,8 @@ export function initBilling({api,ask,toast,getOrders,getProducts,refresh,run,csv
  function renderRefunds(){
   const entries=[...people.values()].filter(p=>!data.deletedPeople.some(r=>r.key===personKey(p))),key=personKey(person());$('refundPeople').innerHTML=entries.map(p=>{const rows=returnCredits(getOrders(),data.bills,p,[],data.manualReturns),total=rows.reduce((s,c)=>s+c.amountCents,0),used=rows.reduce((s,c)=>s+c.appliedCents,0);return `<tr><td>${esc(p.name)}${data.deletedPeople.some(r=>r.key===personKey(p))?' <span class="badge">已刪除</span>':''}</td><td>${money(total)}${rows.some(c=>c.unpriced)?' <small>另有待定時價</small>':''}</td><td>${money(used)}</td><td class="price">${money(total-used)}</td><td>${data.deletedPeople.some(r=>r.key===personKey(p))?'請先於批發結帳還原批發人':`<button data-refund-person="${esc(personKey(p))}">查看明細</button>`}</td></tr>`;}).join('')||'<tr><td colspan="5">尚無批發人</td></tr>';
   $('refundPersonTitle').textContent=(person().name||'請選擇批發人')+' · 退貨抵扣明細';const rows=returnCredits(getOrders(),data.bills,person(),[],data.manualReturns);
-  $('refundDetails').innerHTML=rows.map(c=>`<tr><td>${esc(billingDay(c.returnedAt))}</td><td>${esc(c.name)}<small>${c.orderId?esc(orderLabel(c.orderId)):'手填品項退貨'}</small></td><td>${c.qty} / ${esc(c.unit)}</td><td>${c.unpriced?'待定時價':money(c.amountCents)}</td><td>${money(c.appliedCents)}</td><td>${c.unpriced?'待定時價':money(c.remainingCents)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">尚無退貨紀錄。</td></tr>';
+  const originals=new Map(getOrders().map(o=>[o.id,o]));
+  $('refundDetails').innerHTML=rows.map(c=>{const original=originals.get(c.orderId);return `<tr><td>${esc(billingDay(c.returnedAt))}</td><td>${esc(c.name)}</td><td class="refund-original-order">${c.orderId?`<strong>${esc(orderLabel(c.orderId))}</strong><span>${esc(orderDateTimeLabel(original?.createdAt))}</span>`:`<span>手填品項退貨</span><small>收款明細 JS-${esc(String(c.invoiceId||'').slice(0,8).toUpperCase())}</small>`}</td><td>${c.qty} / ${esc(c.unit)}</td><td>${c.unpriced?'待定時價':money(c.amountCents)}</td><td>${money(c.appliedCents)}</td><td>${c.unpriced?'待定時價':money(c.remainingCents)}</td></tr>`;}).join('')||'<tr><td colspan="7" class="empty">尚無退貨紀錄。</td></tr>';
   const options=[];for(const b of data.bills.filter(b=>personKey(b.person)===key))b.manualItems.forEach((i,index)=>{const returned=data.manualReturns.filter(r=>r.invoiceId===b.id&&r.lineIndex===index).reduce((s,r)=>s+r.qty,0);if(Math.round((i.qty-returned)*1000)>0)options.push(`<option value="${esc(JSON.stringify([b.id,index]))}">${esc(billDateLabel(b.date))} · ${esc(i.name)} · 可退 ${Number((i.qty-returned).toFixed(3))} ${esc(i.unit)} · ${money(i.unitPriceCents)}／${esc(i.unit)}</option>`);});
   $('refundManualLine').innerHTML='<option value="">請選擇原結帳品項</option>'+options.join('');$('saveManualReturn').disabled=!options.length;
  }
