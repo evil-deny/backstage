@@ -1,0 +1,9 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {initManualOrder} from '../assets/manual-order-ui.js';
+test('手動開單只需人員日期金額，失敗重試沿用操作編號，成功後刷新失敗仍提示已儲存',async()=>{
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),els=new Map();for(const [,id]of html.matchAll(/id="([^"]+)"/g))els.set(id,{value:'',innerHTML:'',textContent:'',disabled:false,events:{},addEventListener(type,fn){this.events[type]=fn;},showModal(){this.open=true;},close(){this.open=false;}});globalThis.document={getElementById:id=>{assert(els.has(id),id);return els.get(id);}};
+ const person={name:'甲',phone:'',email:'staff@example.test'},calls=[],notices=[];let task,fail=true;
+ try{initManualOrder({api:async(path,method,body)=>{if(path.endsWith('/people'))return [person];calls.push(body);if(fail)throw Error('連線失敗');return {id:'saved'};},run:fn=>(task=fn()),refresh:async()=>{throw Error('刷新失敗');},toast:message=>notices.push(message)});await els.get('openManualOrder').onclick();assert.equal(els.get('manualOrderDialog').open,true);assert.match(els.get('manualOrderPerson').innerHTML,/甲/);els.get('manualOrderPerson').value='0';els.get('manualOrderDate').value='2026-10-12';els.get('manualOrderAmount').value='12345.67';
+ els.get('manualOrderForm').onsubmit({preventDefault(){}});await task;assert.match(els.get('manualOrderError').textContent,/連線失敗/);assert.equal(els.get('saveManualOrder').disabled,false);fail=false;els.get('manualOrderForm').onsubmit({preventDefault(){}});await task;
+ assert.equal(calls.length,2);assert.equal(calls[0].requestId,calls[1].requestId);assert.equal(calls[1].amount,12345.67);assert.equal(calls[1].date,'2026-10-12');assert.deepEqual(calls[1].person,person);assert.equal(els.get('manualOrderDialog').open,false);assert(notices.some(s=>s.includes('已儲存')));assert(!html.includes('id="manualOrderPhone"'));
+ }finally{delete globalThis.document;}
+});

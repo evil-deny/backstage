@@ -1,3 +1,4 @@
+import {manualOrderPeople,createManualOrder} from './manual-order';
 import {applyAutomaticShipment} from '../public/automatic-shipping.js';
 import {orderDay,orderPersonKey} from '../public/order-groups.js';
 import {stockEvents,stockOverview,changeStock} from './stock';
@@ -128,6 +129,8 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/staff/profile'&&method==='PATCH'){const email=await staffEmail(request,db),name=text(b.name,60);await db.prepare('INSERT INTO staff_profiles(email,name,updated_at) VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at').bind(email,name,new Date().toISOString()).run();return reply(200,{name});}
   if(path==='/api/staff/stock'&&method==='GET')return reply(200,await stockOverview(db,url.searchParams.get('date')||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'})));
   if((path==='/api/staff/stock/receipt'||path==='/api/staff/stock/count')&&method==='POST')return reply(200,await changeStock(db,b,path.endsWith('/receipt')?'receipt':'count',await staffEmail(request,db)));
+  if(path==='/api/admin/manual-orders/people'&&method==='GET')return reply(200,await manualOrderPeople(db));
+  if(path==='/api/admin/manual-orders'&&method==='POST'){const result=await createManualOrder(db,b);return reply(result.replayed?200:201,result.order);}
   if(path==='/api/admin/bonus-attendance'&&method==='PATCH')return reply(200,await saveAttendance(db,b));
   if(path==='/api/admin/bonus-settings')return reply(200,await bonusSettings(db,method,b));
   if(path==='/api/admin/staff'&&method==='GET')return reply(200,{members,admins:(config.ADMIN_EMAILS||'').split(',').map(e=>e.trim()).filter(Boolean)});
@@ -215,7 +218,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
    }else if(b.action==='cancel'&&['new','picking'].includes(o.status)){o.status='cancelled';restock=o.items;}
    else if(b.action==='archive'&&!['new','picking'].includes(o.status)){o.archivedAt=new Date().toISOString();}
    else if(b.action==='closeReturn'&&hasConfirmedShipment(o)){o.returnClosedAt=new Date().toISOString();}
-   else if(b.action==='return'&&hasConfirmedShipment(o)&&!o.deletedAt&&!o.archivedAt&&o.status!=='cancelled'){
+   else if(b.action==='return'&&!(o as any).manualAmountOnly&&hasConfirmedShipment(o)&&!o.deletedAt&&!o.archivedAt&&o.status!=='cancelled'){
     if(!Array.isArray(b.items)||!b.items.length)fail(400,'請選擇退貨商品');const ids=new Set();
     restock=b.items.map((i:any)=>{if(!i||typeof i!=='object')fail(400,'退貨格式錯誤');const original=o.items.find(x=>x.id===i.id)??fail(400,'退貨品項錯誤');if(path.startsWith('/api/staff/')&&!canStaffReturn(original))fail(403,'員工退貨僅限麵腸，其他商品不能退貨');if(path.startsWith('/api/staff/')&&number(i.qty)>staffReturnQuantity(o,original))fail(400,'超過此原單剩餘可退數量，請核對日期與實際出貨數量');if(ids.has(i.id)||shippedQuantity(original)===0)fail(400,'未出貨或重複的品項不能退貨');ids.add(i.id);const qty=number(i.qty),returned=o.returns.filter(r=>r.id===i.id).reduce((s,r)=>s+r.qty,0);if(!qty||qty+returned>shippedQuantity(original))fail(400,'退貨數量超過已出貨數量');return {...original,qty,returnedAt:new Date().toISOString()};});o.returns.push(...restock);if(['shipped','returned'].includes(o.status))o.status='returned';
     if(['shipped','returned'].includes(o.status)&&o.items.filter(i=>shippedQuantity(i)>0&&(!path.startsWith('/api/staff/')||canStaffReturn(i))).every(i=>o.returns.filter(r=>r.id===i.id).reduce((sum,r)=>sum+r.qty,0)>=shippedQuantity(i)))o.returnClosedAt=new Date().toISOString();

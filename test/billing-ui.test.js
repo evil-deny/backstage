@@ -1,3 +1,4 @@
+import {planCollection} from '../assets/billing-collection.js';
 import {billDateLabel,orderDateTimeLabel} from '../assets/billing-date.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -64,4 +65,14 @@ test('待處理區塊用批發人下拉選單，只列未收款原單，全部�
 
 test('退貨明細的原下單時間使用台灣時區，跨日仍標示正確星期',()=>{
  assert.equal(orderDateTimeLabel('2026-12-01T16:35:00Z'),'2026/12/02（三）00:35');assert.equal(orderDateTimeLabel('2026-12-06T15:59:00Z'),'2026/12/06（日）23:59');assert.equal(orderDateTimeLabel(null),'下單時間未提供');assert.equal(orderDateTimeLabel('invalid'),'下單時間未提供');
+});
+
+
+test('待處理跨日勾選顯示應收總額，確認後各原單收款，歷史按日展開各原單',async()=>{
+ const h=setup(),base={name:'跨日人',phone:'',channel:'order',status:'new',revision:1,items:[{id:'n',name:'麵腸',qty:1,price:100,unit:'包'}],returns:[],total:100},orders=[{...base,id:'a',createdAt:'2026-12-01T00:00:00+08:00'},{...base,id:'b',createdAt:'2026-12-02T00:00:00+08:00'},{...base,id:'c',createdAt:'2026-12-02T01:00:00+08:00'}],data={revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]};let ui,accept=false,calls=0;
+ try{ui=initBilling({api:async(path,method,body)=>{assert.equal(path,'admin/billing/collect-batch');calls++;const plan=planCollection(body,orders,[],data.bills);assert.equal(body.expectedPayableCents,plan.payableCents);const bills=plan.entries.map((e,i)=>({...e.bill,id:'bill-'+i,paidAt:'now'}));data.bills.push(...bills);data.revision++;return {...plan,bills};},ask:async()=>accept,toast(){},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>ui.update(data),run:h.run,csv(){}});ui.update(data);
+ for(const id of ['a','b','c'])h.els.get('billingQueueList').onchange({target:{closest:()=>({dataset:{selectBillingOrder:id},checked:true})}});
+ assert.match(h.els.get('billingSelectionSummary').innerHTML,/已勾選 3 張/);assert.match(h.els.get('billingSelectionSummary').innerHTML,/應收總額 NT\$ 300/);assert.equal(h.els.get('collectBillingSelection').disabled,false);
+ await h.els.get('collectBillingSelection').onclick();assert.equal(calls,0);accept=true;await h.els.get('collectBillingSelection').onclick();assert.equal(calls,1);assert.match(h.els.get('billingQueueSummary').textContent,/未收款 0 張/);assert.match(h.els.get('billingHistory').innerHTML,/當日已收款 NT\$ 200/);assert.match(h.els.get('billingHistory').innerHTML,/當日已收款 NT\$ 100/);assert.equal((h.els.get('billingHistory').innerHTML.match(/class="billing-history-day"/g)||[]).length,2);for(const id of ['a','b','c'])assert(h.els.get('billingHistory').innerHTML.includes('<h3>'+id+'</h3>'));
+ }finally{delete globalThis.document;}
 });
