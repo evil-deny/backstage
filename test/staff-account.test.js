@@ -39,3 +39,10 @@ test('員工獎金依退貨日期扣除，原叫貨月不回扣，全勤獎金�
  const o=order('returns',{items:[{id:'n',qty:1000,price:180,category:'兩天一次'}],returns:[{id:'n',qty:10,price:180,returnedAt:'2026-12-06T00:00:00Z'}]}),days=Object.fromEntries(Array.from({length:22},(_,i)=>['2026-11-'+String(i+1).padStart(2,'0'),'work'])),attendance=[{key:JSON.stringify(['甲','']),days}];
  const result=staffAccountSummary(email,[o],[],settings,'2026-11',[],attendance);assert.equal(result.bonus.grossCents,18000000);assert.equal(result.bonus.returnCents,0);assert.equal(result.bonus.amountCents,18000000);assert.equal(result.bonus.awardCents,200000);assert.equal(result.bonus.totalAwardCents,400000);assert.equal(staffAccountSummary(email,[o],[],settings,'2026-12').bonus.returnCents,180000);
 });
+
+test('員工柱錢僅顯示本人選定月份已收款，未收款與他人繳費不混入，封存紀錄仍保留',()=>{
+ const orders=[order('own'),order('other',{orderedBy:'other@example.test',name:'乙'})],pillar=(id,extra={})=>bill(id,{utilitiesCents:0,lines:[{id:'fee-pillar',name:'柱錢',grossCents:123400}],paidAt:'2026-11-08T00:00:00Z',...extra});
+ const bills=[pillar('paid'),pillar('pending',{paidAt:null}),pillar('other',{orders:[{id:'other'}],person:{name:'乙',phone:''}}),pillar('next-month',{date:'2026-12-02'}),pillar('archived',{deletedAt:'hidden',lines:[{name:'柱錢',grossCents:6600}]})];
+ const summary=staffAccountSummary(email,orders,bills,settings,'2026-11');assert.equal(summary.pillar.paidCents,130000);assert.deepEqual(new Set(summary.pillar.records.map(r=>r.id)),new Set(['paid','archived']));assert(summary.pillar.records.every(r=>r.paidAt&&r.date.startsWith('2026-11')));assert.equal(summary.bonus.amountCents,18000000);assert.equal(summary.electricity.paidCents,0);
+ assert.equal(staffAccountSummary(email,orders,bills,settings,'2026-12').pillar.paidCents,123400);assert.deepEqual(staffAccountSummary(email,orders,[],settings,'2026-11').pillar,{paidCents:0,records:[]});
+});
