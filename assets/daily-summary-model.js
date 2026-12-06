@@ -17,7 +17,7 @@ export function summarizeDaily(orders,bills,products,{date,supply='all',status='
   let included=false;
   for(const item of order.items){
    const category=supplyName(item.category||catalog.get(item.id)?.category||(item.custom?'客製化品項':'其他品項'));
-   if(!['兩天一次','每日叫貨'].includes(category)||category==='額外費用'||item.fee||['fee-rent','fee-rent-2','fee-electricity'].includes(item.id)||/^(租金|廠電費|電費)/.test(item.name||''))continue;
+   if(!['兩天一次','每日叫貨'].includes(category)||category==='額外費用'||item.fee||['fee-rent','fee-rent-2','fee-electricity','fee-pillar'].includes(item.id)||/^(租金|廠電費|電費)/.test(item.name||''))continue;
    if(supply!=='all'&&category!==supply)continue;
    included=true;
    const unit=item.unit??'件',key=JSON.stringify([category,item.id,item.name,unit]);

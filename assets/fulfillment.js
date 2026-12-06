@@ -19,7 +19,7 @@ export const isAutomaticProduct=item=>!item.custom&&(isBuji(item)||(isDailySuppl
 export const isDailySupply=item=>String(item.category||'').trim()==='每日叫貨';
 export const canStaffReturn=item=>!item.custom&&String(item.name||'').includes('麵腸');
 
-export function shippingGroupKey(item){if(item.fee||item.category==='額外費用'||['fee-rent','fee-rent-2','fee-electricity'].includes(item.id)||isBuji(item))return null;if(isSpicyTofu(item))return 'spicy-tofu';if(isDailySupply(item))return null;const category=String(item.category||'');return category.includes('公司庫存')?'company':category.startsWith('兩天一次')?'two-day':'other';}
+export function shippingGroupKey(item){if(item.fee||item.category==='額外費用'||['fee-rent','fee-rent-2','fee-electricity','fee-pillar'].includes(item.id)||isBuji(item))return null;if(isSpicyTofu(item))return 'spicy-tofu';if(isDailySupply(item))return null;const category=String(item.category||'');return category.includes('公司庫存')?'company':category.startsWith('兩天一次')?'two-day':'other';}
 export const shippingGroupLabel=key=>key==='company'?'公司庫存':key==='two-day'?'兩天一次':key==='spicy-tofu'?'麻辣臭豆腐':'其他品項';
 export const reservedQuantity=(order,item)=>!order.deletedAt&&['new','picking'].includes(order.status)&&!item.shipmentConfirmedAt?item.qty:0;
 export const hasConfirmedShipment=order=>['shipped','returned'].includes(order.status)||order.items.some(item=>!!item.shipmentConfirmedAt);

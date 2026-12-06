@@ -22,7 +22,7 @@ export function bonusSummary(orders,bills,settings,{from='',to=''}={}){
   const date=day(order.createdAt);if(from&&date<from||to&&date>to)continue;
   let grossCents=0,returnCents=0,unpricedCount=0,included=false;
   for(const item of order.items){
-   if(!settings.includeFees&&(item.category==='額外費用'||item.fee||['fee-rent','fee-rent-2','fee-electricity'].includes(item.id)))continue;
+   if(!settings.includeFees&&(item.category==='額外費用'||item.fee||['fee-rent','fee-rent-2','fee-electricity','fee-pillar'].includes(item.id)))continue;
    included=true;const price=item.market||item.price===0?prices.get(JSON.stringify([order.id,item.id])):Math.round(item.price*100);
    if(!Number.isSafeInteger(price)||price<0){unpricedCount++;continue;}grossCents+=Math.round(price*item.qty);
    returnCents+=(order.returns||[]).filter(r=>r.id===item.id).reduce((sum,r)=>sum+Math.round(price*r.qty),0);
