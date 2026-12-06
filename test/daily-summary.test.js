@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {summarizeDaily} from '../assets/daily-summary-model.js';
+import {summarizeDaily,defaultDailySupply} from '../assets/daily-summary-model.js';
 const item=(extra={})=>({id:'p1',name:'白豆腐',code:'P195',category:'每日叫貨',unit:'板',price:210,qty:2,...extra});
 const order=(id,extra={})=>({id,channel:'order',name:'測試夥伴',phone:'',createdAt:'2026-11-25T16:10:00Z',status:'new',items:[item()],returns:[],...extra});
 const options={date:'2026-11-26'};
@@ -38,4 +38,22 @@ test('每日彙總排除公司庫存、兩筆租金與電費，畫面合計及CS
  const list=[mixed,onlyExcluded,catalogCompany],catalog=[{id:'old-company',category:'公司庫存'}],summary=summarizeDaily(list,[],catalog,options);assert.equal(summary.orderCount,1);assert.deepEqual(summary.rows.map(row=>row.name),['兩天麵腸','白豆腐']);assert.equal(summary.amountCents,72000);assert.equal(summary.units.get('包'),3);assert.equal(summary.units.get('板'),2);assert.equal(summarizeDaily(list,[],catalog,{...options,supply:'公司庫存'}).rows.length,0);
  const nodes=new Map(),exports=[];globalThis.document={getElementById(id){if(!nodes.has(id))nodes.set(id,{value:'',innerHTML:'',selectedOptions:[{textContent:'全部'}],addEventListener(type,fn){this['on'+type]=fn;}});return nodes.get(id);}};
  try{const {initDailySummary}=await import('../assets/daily-summary-ui.js');const ui=initDailySummary({csv:(...args)=>exports.push(args)});nodes.get('dailyDate').value=options.date;nodes.get('dailySupply').value='all';nodes.get('dailyStatus').value='all';ui.update(list,[],catalog);nodes.get('exportDaily').onclick();const csvText=JSON.stringify(exports);for(const text of ['公司木耳','租金位子','fee-rent','fee-electricity'])assert(!csvText.includes(text));assert(!nodes.get('dailySources').innerHTML.includes('公司庫存'));assert(nodes.get('dailyRows').innerHTML.includes('兩天麵腸'));}finally{delete globalThis.document;}
+});
+
+
+test('僅統計兩天一次與每日叫貨，其他雜項不混入畫面與合計',()=>{
+ const s=summarizeDaily([order('mixed',{items:[item(),item({id:'two',category:'兩天一次（冷藏）',name:'麵腸',qty:3}),item({id:'custom',category:'客製化品項',custom:true,qty:50}),item({id:'other',category:'其他品項',qty:50}),item({id:'fee-electricity',category:'每日叫貨',qty:100})]}),order('only-other',{items:[item({category:'其他品項'})]})],[],[],options);
+ assert.equal(s.orderCount,1);assert.deepEqual(s.rows.map(r=>r.id),['two','p1']);assert.equal(s.units.get('板'),5);assert.equal(s.amountCents,105000);
+});
+
+test('週日三五預設兩類，其他日每日叫貨；手動查看兩天一次不受限制',async()=>{
+ for(const day of ['2026-12-06','2026-12-09','2026-12-11'])assert.equal(defaultDailySupply(day),'all');
+ for(const day of ['2026-12-07','2026-12-08','2026-12-10','2026-12-12'])assert.equal(defaultDailySupply(day),'每日叫貨');
+ const nodes=new Map();globalThis.document={getElementById(id){if(!nodes.has(id))nodes.set(id,{value:'',innerHTML:'',selectedOptions:[{textContent:'兩天一次'}],addEventListener(type,fn){this['on'+type]=fn;}});return nodes.get(id);}};
+ try{const {initDailySummary}=await import('../assets/daily-summary-ui.js');const ui=initDailySummary({csv(){}});nodes.get('dailyDate').value='2026-12-07';nodes.get('dailyStatus').value='all';
+ ui.update([order('monday',{createdAt:'2026-12-07T00:00:00+08:00',items:[item(),item({id:'two',name:'臨時麵腸',category:'兩天一次'})]})],[],[]);
+ nodes.get('dailyDate').onchange();assert.equal(nodes.get('dailySupply').value,'每日叫貨');assert(!nodes.get('dailyRows').innerHTML.includes('臨時麵腸'));assert(nodes.get('dailyRows').innerHTML.includes('白豆腐'));
+ nodes.get('dailySupply').value='兩天一次';nodes.get('dailySupply').onchange();assert(nodes.get('dailyRows').innerHTML.includes('臨時麵腸'));assert(!nodes.get('dailyRows').innerHTML.includes('白豆腐'));
+ nodes.get('dailyDate').value='2026-12-09';nodes.get('dailyDate').onchange();assert.equal(nodes.get('dailySupply').value,'all');
+ }finally{delete globalThis.document;}
 });

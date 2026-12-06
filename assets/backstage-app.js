@@ -3,7 +3,7 @@ import {createAdminNotes} from './admin-notes.js?v=private-notes-20261206';
 import {dailyOrderGroups,aggregateOrderItems,orderDay,formatOrderDay} from './order-groups.js?v=weekday-20261206';
 import {initBonus} from './bonus-ui.js?v=attendance-22-days-20261201';
 import {shippedQuantity,shortageQuantity} from './fulfillment.js?v=shipping-policy-20261206';
-import {initDailySummary} from './daily-summary-ui.js?v=no-company-fees-20261206';
+import {initDailySummary} from './daily-summary-ui.js?v=scheduled-supplies-20261206';
 import {initBackups} from './backup-ui.js?v=quota-20261202';
 import {initBilling} from './billing-ui.js?v=per-order-20261206';
 import {orderLabel,sourceLabel,sourceClass} from './order-display.js';
