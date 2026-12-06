@@ -7,11 +7,20 @@ export function cents(value){if(typeof value!=='number'||!Number.isFinite(value)
 export const billingQuantity=(order,item)=>(order.shortagePolicy==='backorder'||['new','picking'].includes(order.status))?item.qty:shippedQuantity(item);
 export function billOrders(orders,bills,person,date){const claimed=new Set(bills.flatMap(b=>b.orders.map(o=>o.id)));return orders.filter(o=>o.channel==='order'&&!o.deletedAt&&['new','picking','shipped','returned'].includes(o.status)&&personKey(o)===personKey(person)&&billingDay(o.createdAt)===date&&!claimed.has(o.id));}
 export function returnCredits(orders,bills,person,currentLines=[],manualReturns=[]){
- const prices=new Map([...bills.flatMap(b=>b.lines),...currentLines].map(i=>[JSON.stringify([i.orderId,i.id]),i]));
+ const prices=new Map([...currentLines,...bills.flatMap(b=>b.lines)].map(i=>[JSON.stringify([i.orderId,i.id]),i]));
  const used=new Map();for(const b of bills)for(const c of b.credits)used.set(c.key,(used.get(c.key)||0)+c.appliedCents);
- const rows=[];for(const o of orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(person)))for(const [index,r]of o.returns.entries()){
-  const line=prices.get(JSON.stringify([o.id,r.id]));if(!line)continue;
-  const amountCents=Math.round(r.qty*line.unitPriceCents),key=o.id+':'+index,appliedCents=used.get(key)||0;
+ const rows=[];for(const o of orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(person)))for(const [index,r]of (o.returns||[]).entries()){
+  const original=o.items.find(i=>i.id===r.id),key=o.id+':'+index,appliedCents=used.get(key)||0;
+  let line=prices.get(JSON.stringify([o.id,r.id]));
+  // A fixed-price return is already valued by its original order, even before checkout.
+  // The stable return key carries any applied credit into the later original-order bill.
+  if(!line){
+   if(o.deletedAt||!['new','picking','shipped','returned'].includes(o.status)||!original)continue;
+   const price=original.price;
+   if(!original.market&&typeof price==='number'&&Number.isFinite(price)&&price>0)line={unitPriceCents:cents(price)};
+   else{rows.push({key,orderId:o.id,name:r.name,qty:r.qty,unit:r.unit??original.unit??'件',returnedAt:r.returnedAt||o.createdAt,unitPriceCents:null,amountCents:null,appliedCents,remainingCents:0,unpriced:true});continue;}
+  }
+  const amountCents=Math.round(r.qty*line.unitPriceCents);
   rows.push({key,orderId:o.id,name:r.name,qty:r.qty,unit:r.unit??'件',returnedAt:r.returnedAt||o.createdAt,unitPriceCents:line.unitPriceCents,amountCents,appliedCents,remainingCents:Math.max(0,amountCents-appliedCents)});
  }
  // A bill created before shipping keeps its agreed quantity. Unshipped goods become a separate credit.

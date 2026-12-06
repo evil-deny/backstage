@@ -458,3 +458,14 @@ test('同人當日三張訂單只收指定原單，抵扣不重複、電費與�
  const second=await post({orderIds:['per-order-1']});assert.equal(second.status,200);assert.equal((await second.json()).creditCents,0);assert.equal(sql.prepare('SELECT invoice_id FROM billing_claims WHERE order_id=?').get('per-order-2'),undefined);
  const mine=await handleBackstage(new Request('https://api.example.test/api/staff/my-orders',{headers:{Authorization:'Bearer '+staffToken}}),db,config),own=await mine.json();assert.equal(own.find(o=>o.id==='per-order-0').paymentStatus,'paid');assert.equal(own.find(o=>o.id==='per-order-1').paymentStatus,'paid');assert.notEqual(own.find(o=>o.id==='per-order-2').paymentStatus,'paid');
 });
+
+
+test('員工退貨未結帳也立即產生抵扣，跨原單收款與稍後收原退貨單不重複使用',async()=>{
+ const {returnCredits}=await import('../../assets/billing-model.js'),person={name:'退貨立即抵扣測試',phone:''},date='2026-12-06',source={id:'return-before-bill',...person,channel:'order',orderedBy:'staff@example.test',createdAt:date+'T01:00:00+08:00',status:'shipped',revision:1,shortagePolicy:'backorder',total:720,items:[{id:'p1',name:'麵腸',qty:4,shippedQty:4,price:180,unit:'包',shipmentConfirmedAt:date+'T02:00:00+08:00'}],returns:[]},next={...source,id:'return-credit-next',status:'new',total:200,items:[{id:'fee-electricity',name:'電費',qty:2,price:100,unit:'筆',custom:true}],returns:[]};
+ for(const o of [source,next])sql.prepare('INSERT INTO order_records VALUES(?,?,?,?)').run(o.id,'request-'+o.id,JSON.stringify(o),1);
+ const post=async(path,body,auth=token)=>handleBackstage(new Request('https://api.example.test/api/'+path,{method:path.includes('/orders/')?'PATCH':'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(body)}),db,config);
+ const returned=await post('staff/orders/'+source.id,{action:'return',revision:1,items:[{id:'p1',qty:2}]},staffToken);assert.equal(returned.status,200);const updated=await returned.json();assert.equal(updated.returns.length,1);assert.equal(returnCredits([updated],[],person)[0].remainingCents,36000);
+ const collect=orderId=>post('admin/billing/collect',{person,date,orderIds:[orderId],rent:0,utilities:0,manualItems:[],marketPrices:{},revision:sql.prepare("SELECT revision FROM billing_state WHERE id='main'").get().revision,orderRevisions:[{id:source.id,revision:updated.revision},{id:next.id,revision:1}],requestId:crypto.randomUUID()});
+ const first=await collect(next.id);assert.equal(first.status,200);const a=await first.json();assert.equal(a.creditCents,20000);assert.equal(a.carryCents,16000);
+ const second=await collect(source.id);assert.equal(second.status,200);const b=await second.json();assert.equal(b.creditCents,16000);assert.equal(b.payableCents,56000);assert.equal(returnCredits([updated,next],[a,b],person)[0].remainingCents,0);
+});
