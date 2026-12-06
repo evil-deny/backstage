@@ -1,4 +1,4 @@
-import {bonusSummary,defaultBonusSettings,awardProgress,attendanceCalendar,attendanceProgress} from './bonus-model.js?v=returns-form-20261206';
+import {bonusSummary,defaultBonusSettings,awardProgress,attendanceCalendar,attendanceProgress} from './bonus-model.js?v=finance-20261206';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=c=>'NT$ '+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
 export function initBonus({api,run,toast,csv}){

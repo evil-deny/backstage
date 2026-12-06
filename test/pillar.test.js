@@ -13,3 +13,7 @@ test('柱錢專區位於電費下方，月份人員篩選更新合計與原單�
  try{assert(html.indexOf('data-view="pillar"')>html.indexOf('data-view="electricity"'));const ui=initPillar();nodes.get('pillarMonth').value='2026-12';ui.update([order('original-a'),order('other',{name:'乙'})],{bills:[],removedPersonKeys:[]});assert.match(nodes.get('pillarMetrics').innerHTML,/NT\$ 1,000/);assert.match(nodes.get('pillarRows').innerHTML,/原單 original-a/);nodes.get('pillarPerson').value=JSON.stringify(['甲','']);nodes.get('pillarPerson').onchange();assert.match(nodes.get('pillarMetrics').innerHTML,/NT\$ 500/);assert(!nodes.get('pillarRows').innerHTML.includes('乙'));nodes.get('pillarMonth').value='2026-11';nodes.get('pillarMonth').onchange();assert.match(nodes.get('pillarRows').innerHTML,/這個月份尚無柱錢紀錄/);ui.update([order('blank',{items:[]})],{bills:[],removedPersonKeys:[]});assert.match(nodes.get('pillarRows').innerHTML,/這個月份尚無柱錢紀錄/);
  }finally{delete globalThis.document;}
 });
+
+test('獨立柱錢紀錄不跟訂單刪除，且可獨立隱藏',()=>{
+ const record={id:'order:gone',person:{name:'甲',phone:''},orderId:'gone',date:'2026-12-01',amountCents:60000,paid:false};assert.equal(pillarRows([],[],'2026-12',[],[record])[0].pendingCents,60000);assert.equal(pillarRows([{id:'gone',deletedAt:'now'}],[],'2026-12',[],[record])[0].totalCents,60000);assert.equal(pillarRows([],[],'2026-12',[],[]).length,0);
+});

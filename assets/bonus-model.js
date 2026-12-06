@@ -24,10 +24,10 @@ export function bonusSummary(orders,bills,settings,{from='',to=''}={},returnReco
   for(const item of order.items){if(!settings.includeFees&&fee(item))continue;
    const price=item.market||item.price===0?prices.get(JSON.stringify([order.id,item.id])):Math.round(item.price*100),known=Number.isSafeInteger(price)&&price>=0;
    add(order,date,{grossCents:known?Math.round(price*item.qty):0,unpricedCount:known?0:1,orderId:order.id});
-   for(const returned of (order.returns||[]).filter(r=>r.id===item.id)){const raw=returned.returnedAt||order.returnedAt||order.createdAt,returnDate=day(raw);add(order,returnDate,{returnCents:known?Math.round(price*returned.qty):0,unpricedCount:known?0:1,returnCount:1});}
+   for(const returned of (order.returns||[]).filter(r=>r.id===item.id&&r.qty>0)){const raw=returned.returnedAt||order.returnedAt||order.createdAt,returnDate=day(raw);add(order,returnDate,{returnCents:known?Math.round(price*returned.qty):0,unpricedCount:known?0:1,returnCount:1});}
   }
  }
- for(const entry of returnRecords.filter(r=>r.source==='staff-return'&&!r.deletedAt))add(entry.person,entry.date,{returnCents:entry.amountCents,returnCount:1});
+ for(const entry of returnRecords.filter(r=>r.source==='staff-return'&&!r.deletedAt&&r.qty>0))add(entry.person,entry.date,{returnCents:entry.amountCents,returnCount:1});
  const rows=[...people.values()].map(p=>{let cumulativeCents=0,pending=0;return {...p,orderCount:p.orderIds.size,orderIds:undefined,...awardProgress(p.amountCents,settings),days:[...p.days.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>{cumulativeCents+=d.amountCents;pending+=d.unpricedCount;return {...d,orderCount:d.orderIds.size,orderIds:undefined,cumulativeCents,cumulativeUnpricedCount:pending,...awardProgress(cumulativeCents,settings)};})};}).sort((a,b)=>b.amountCents-a.amountCents||a.name.localeCompare(b.name,'zh-Hant'));
  return {rows,grossCents:rows.reduce((s,p)=>s+p.grossCents,0),returnCents:rows.reduce((s,p)=>s+p.returnCents,0),amountCents:rows.reduce((s,p)=>s+p.amountCents,0),awardCents:rows.reduce((s,p)=>s+p.awardCents,0),unpricedCount:rows.reduce((s,p)=>s+p.unpricedCount,0),qualified:rows.filter(p=>p.achieved>0).length};
 }
