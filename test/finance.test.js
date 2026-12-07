@@ -7,3 +7,25 @@ test('收款制損益按台灣收款月、費用分類與手動成本支出計�
  const corrected=profitLoss([{...bill,payableCents:135000,creditCents:0,collectedCents:125000,paymentNeedsReview:true}],[],'2026-12');assert.equal(corrected.rows.review,-10000);assert.equal(corrected.incomeCents,125000);assert.equal(corrected.reviewCount,1);
  assert.equal(profitLoss([],entries,'2026-12').profitCents,-55000);
 });
+
+test('最新商品成本自動帶入歷史收款，按實際抵扣數量沖回成本，毛利與淨利率逐層計算',()=>{
+ const products=[{id:'p',name:'豆腐',orderUnit:'包',costCents:6000}],bill={id:'costed',paidAt:'2026-12-06T00:00:00Z',date:'2026-11-01',lines:[{id:'p',name:'豆腐',qty:10,unit:'包',grossCents:100000,unitCostCents:1},{id:'fee-rent',name:'租金位子',grossCents:10000},{id:'fee-electricity',name:'廠電費',grossCents:5000},{id:'fee-pillar',name:'柱錢',grossCents:5000}],credits:[{productId:'p',name:'豆腐',qty:5,unit:'包',unitPriceCents:10000,amountCents:50000,appliedCents:20000}],creditCents:20000,payableCents:100000};
+ const entries=[{kind:'cost',date:'2026-12-01',amountCents:2000},{kind:'expense',date:'2026-12-02',amountCents:10000,name:'運費'}],r=profitLoss([bill],entries,'2026-12',products);assert.equal(r.netRevenueCents,80000);assert.equal(r.salesCostCents,60000);assert.equal(r.returnCostCents,12000);assert.equal(r.autoCostCents,48000);assert.equal(r.costCents,50000);assert.equal(r.grossProfitCents,30000);assert.equal(r.grossMargin,37.5);assert.equal(r.operatingProfitCents,20000);assert.equal(r.operatingMargin,25);assert.equal(r.otherIncomeCents,20000);assert.equal(r.profitCents,40000);assert.equal(r.netMargin,50);assert.equal(r.estimated,false);
+ const changed=profitLoss([bill],entries,'2026-12',[{...products[0],costCents:8000}]);assert.equal(changed.salesCostCents,80000);assert.equal(changed.profitCents,24000);assert.equal(changed.grossMargin,17.5);
+ const free=profitLoss([bill],entries,'2026-12',[{...products[0],costCents:0}]);assert.equal(free.autoCostCents,0);assert.equal(free.estimated,false);
+});
+
+test('未設定成本與歷史單位不同會明列待確認，零或負淨營業額不產生無限比率，其他費用退抵不扣商品營業額',()=>{
+ const bill={id:'missing',paidAt:'2026-12-06T00:00:00Z',date:'2026-12-01',lines:[{id:'p',name:'麵腸',qty:2,unit:'5斤',grossCents:36000},{id:'fee-rent',name:'租金位子',grossCents:10000}],credits:[{name:'租金位子',appliedCents:5000}],creditCents:5000,payableCents:41000};
+ const unknown=profitLoss([bill],[],'2026-12',[{id:'p',name:'麵腸',orderUnit:'5斤',costCents:null}]);assert.equal(unknown.estimated,true);assert.equal(unknown.missingCosts[0].reason,'商品成本未設定');assert.equal(unknown.netRevenueCents,36000);assert.equal(unknown.otherIncomeCents,5000);assert.equal(unknown.profitCents,41000);
+ const mismatch=profitLoss([bill],[],'2026-12',[{id:'p',name:'麵腸',orderUnit:'斤',costCents:1000}]);assert.equal(mismatch.missingCosts[0].reason,'批發單位與原單不同');const zero=profitLoss([],[],'2026-12');for(const field of ['grossMargin','operatingMargin','netMargin','costRate','expenseRate'])assert.equal(zero[field],null);
+ const negative=profitLoss([{...bill,lines:[],credits:[],creditCents:10000,payableCents:0}],[],'2026-12');assert.equal(negative.netRevenueCents,-10000);assert.equal(negative.grossMargin,null);
+});
+
+test('原單退貨依商品身分找最新成本，商品改名不影響沖回；缺少原單時不猜同名不同商品',()=>{
+ const products=[{id:'p',name:'新麵腸名稱',orderUnit:'包',costCents:12000}],order={id:'source',items:[{id:'p',name:'舊麵腸名稱'}],returns:[{id:'p',name:'舊麵腸名稱',qty:2}]},bill={paidAt:'2026-12-06T00:00:00Z',lines:[{id:'p',name:'新麵腸名稱',qty:5,unit:'包',grossCents:90000}],credits:[{key:'source:0',orderId:'source',name:'舊麵腸名稱',unit:'包',unitPriceCents:18000,appliedCents:9000}],creditCents:9000,payableCents:81000};const r=profitLoss([bill],[],'2026-12',products,[order]);assert.equal(r.salesCostCents,60000);assert.equal(r.returnCostCents,6000);assert.equal(r.profitCents,27000);assert.equal(r.estimated,false);
+});
+
+test('獨立麵腸退貨以登記的每包庫存單位換回商品成本，不把包與5斤誤判成不同商品',()=>{
+ const bill={paidAt:'2026-12-06T00:00:00Z',lines:[{id:'n',name:'麵腸',qty:10,unit:'5斤',grossCents:180000}],credits:[{source:'staff-return',productId:'n',name:'麵腸',unit:'包',inventoryUnit:'5斤',qty:2,unitPriceCents:18000,appliedCents:36000}],creditCents:36000,payableCents:144000};const r=profitLoss([bill],[],'2026-12',[{id:'n',name:'麵腸',orderUnit:'5斤',costCents:10000}]);assert.equal(r.returnCostCents,20000);assert.equal(r.autoCostCents,80000);assert.equal(r.estimated,false);
+});
