@@ -137,6 +137,8 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/staff/stock'&&method==='GET')return reply(200,await stockOverview(db,url.searchParams.get('date')||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'})));
   if((path==='/api/staff/stock/receipt'||path==='/api/staff/stock/count')&&method==='POST')return reply(200,await changeStock(db,b,path.endsWith('/receipt')?'receipt':'count',await staffEmail(request,db)));
   if(path==='/api/admin/finance')return reply(200,await financeAction(db,method,b,url.searchParams.get('month')||'',await staffEmail(request,db)));
+  if(path==='/api/admin/returns/form'&&method==='GET')return reply(200,await personReturnForm(db));
+  if(path==='/api/admin/returns'&&method==='POST'){const result=await createPersonReturn(db,b,await staffEmail(request,db));return reply(result.replayed?200:201,result.entry);}
   if(path==='/api/admin/returns/edit'&&method==='POST')return reply(200,await editReturn(db,b,await staffEmail(request,db)));
   if(path==='/api/admin/manual-orders/people'&&method==='GET')return reply(200,await manualOrderPeople(db));
   if(path==='/api/admin/manual-orders'&&method==='POST'){const result=await createManualOrder(db,b);return reply(result.replayed?200:201,result.order);}
