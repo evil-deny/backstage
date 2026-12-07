@@ -1,3 +1,4 @@
+import {paidPortionCents} from './payment-model.js';
 import {bonusSummary,awardProgress,defaultBonusSettings,attendanceProgress} from './bonus-model.js';
 import {personKey,billingDay} from './billing-model.js';
 import {shippedQuantity} from './fulfillment.js';
@@ -21,8 +22,8 @@ export function staffAccountSummary(email,orders,bills,settings=defaultBonusSett
  const attendance=attendanceProgress(month,Object.fromEntries([...states].filter(([,values])=>values.size===1).map(([date,values])=>[date,[...values][0]])));
  const progress=awardProgress(bonus.amountCents,settings);
  const electricity=b=>Math.max(0,b.utilitiesCents||0)+(b.lines||[]).filter(i=>i.id==='fee-electricity'||['電費','廠電費'].includes(i.name)).reduce((s,i)=>s+i.grossCents,0);
- const monthBills=related.filter(b=>b.date?.slice(0,7)===month),billedCents=monthBills.reduce((s,b)=>s+electricity(b),0),paidCents=monthBills.filter(b=>b.paidAt).reduce((s,b)=>s+electricity(b),0),targetCents=1000000;
- const pillarRecords=monthBills.filter(b=>b.paidAt).flatMap(b=>{const amountCents=(b.lines||[]).filter(i=>i.id==='fee-pillar'||i.name==='柱錢').reduce((sum,i)=>sum+i.grossCents,0);return amountCents>0?[{id:b.id,date:b.date,paidAt:b.paidAt,amountCents}]:[];}).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
+ const monthBills=related.filter(b=>b.date?.slice(0,7)===month),billedCents=monthBills.reduce((s,b)=>s+electricity(b),0),paidCents=monthBills.reduce((s,b)=>s+paidPortionCents(b,electricity(b)),0),targetCents=1000000;
+ const pillarRecords=monthBills.flatMap(b=>{const amountCents=paidPortionCents(b,(b.lines||[]).filter(i=>i.id==='fee-pillar'||i.name==='柱錢').reduce((sum,i)=>sum+i.grossCents,0));return amountCents>0?[{id:b.id,date:b.date,paidAt:b.paidAt,amountCents}]:[];}).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
  const pillar={paidCents:pillarRecords.reduce((sum,r)=>sum+r.amountCents,0),records:pillarRecords};
  return {month,pillar,unpaidCount:unpaid.length,monthUnpaidCount:unpaid.filter(o=>billingDay(o.createdAt).startsWith(month)).length,pendingCount:own.filter(o=>['new','picking'].includes(o.status)).length,
  bonus:{grossCents:bonus.grossCents,returnCents:bonus.returnCents,amountCents:bonus.amountCents,unpricedCount:bonus.unpricedCount,...progress,attendance:{awardCents:attendance.awardCents,workDays:attendance.workDays,qualified:attendance.qualified,status:attendance.status},totalAwardCents:progress.awardCents+attendance.awardCents,tiers:settings.tiers,mode:settings.mode},

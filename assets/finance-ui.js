@@ -1,4 +1,4 @@
-import {profitLoss} from './finance-model.js?v=product-cost-20261207';
+import {profitLoss} from './finance-model.js?v=signed-receipts-20261207';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=c=>'NT$ '+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
 const percentage=value=>value===null?'—':value.toLocaleString('zh-TW',{maximumFractionDigits:2})+'%';
 function reportLines(r){const line=(label,value,formula='',kind='money',style='')=>({label,value,formula,kind,style}),section=label=>line(label,null,'','section');return [

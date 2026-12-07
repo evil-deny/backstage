@@ -1,3 +1,4 @@
+import {collectedCents,outstandingCents} from './payment-model.js?v=signed-receipts-20261207';
 import {billDateLabel} from './billing-date.js?v=20261130';
 import {displayItemName,orderLabel} from './order-display.js?v=returns-form-20261206';
 const money=n=>'NT$ '+(n/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -8,7 +9,8 @@ export function billImageRows(b){
   for(const i of items)rows.push({kind:'item',name:displayItemName(i),detail:[i.code,orderLabel(i.orderId)].filter(Boolean).join(' · '),qty:i.qty+' / '+i.unit,price:money(i.unitPriceCents),total:money(i.grossCents)});
  }
  if(b.manualItems.length){rows.push({kind:'group',text:'手填時價品項'});for(const i of b.manualItems)rows.push({kind:'item',name:displayItemName(i),detail:'',qty:i.qty+' / '+i.unit,price:money(i.unitPriceCents),total:money(i.grossCents)});}
- rows.push({kind:'sum',text:'訂單商品合計',value:money(b.goodsCents)},...(b.manualCents?[{kind:'sum',text:'手填品項合計',value:money(b.manualCents)}]:[]),...(b.rentCents?[{kind:'sum',text:'租金',value:money(b.rentCents)}]:[]),...(b.utilitiesCents?[{kind:'sum',text:'廠電費',value:money(b.utilitiesCents)}]:[]),{kind:'sum',text:'退貨抵扣',value:'− '+money(b.creditCents)},{kind:'payable',text:'本次應收',value:money(b.payableCents)},{kind:'sum',text:'留待下次抵扣',value:money(b.carryCents)});
+ rows.push({kind:'sum',text:'訂單商品合計',value:money(b.goodsCents)},...(b.manualCents?[{kind:'sum',text:'手填品項合計',value:money(b.manualCents)}]:[]),...(b.rentCents?[{kind:'sum',text:'租金',value:money(b.rentCents)}]:[]),...(b.utilitiesCents?[{kind:'sum',text:'廠電費',value:money(b.utilitiesCents)}]:[]),{kind:'sum',text:'退貨抵扣',value:'− '+money(b.creditCents)},{kind:'payable',text:'核對金額',value:money(b.payableCents)},{kind:'sum',text:'留待下次抵扣',value:money(b.carryCents)});
+ if(b.payments?.length)rows.push({kind:'sum',text:'已收金額',value:money(collectedCents(b))},{kind:'payable',text:'尚欠金額',value:money(outstandingCents(b))},...b.payments.map(p=>({kind:'sum',text:new Date(p.signedAt).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})+' 收款',value:money(p.amountCents)})));
  if(b.credits.length){rows.push({kind:'group',text:'本次抵扣的退貨'});for(const c of b.credits)rows.push({kind:'sum',text:displayItemName(c),value:'− '+money(c.appliedCents)});}
  return rows;
 }
@@ -30,7 +32,7 @@ export async function renderBillImages(b){
   const label=(text,x,y,size=30,color='#243f35',align='left',maxWidth=1000)=>{ctx.font=size+'px '+font;ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(text,x,y,maxWidth);};
   label(billDateLabel(b.date)+'　JS-'+b.id.slice(0,8).toUpperCase(),48,165,29);
   personLines.forEach((line,j)=>label(line,48,215+j*38,34));
-  label(b.paidAt?'● 已收款':'● 未收款',1028,215,33,b.paidAt?'#116438':'#b94519','right');
+  label(b.paidAt?'● 已收款':collectedCents(b)>0?'● 部分收款':'● 未收款',1028,215,33,b.paidAt?'#116438':'#b94519','right');
   if(b.deletedAt)label('已刪除紀錄，帳款保留',48,300+extraHeader,26);
   ctx.fillStyle='#eef5f1';ctx.fillRect(40,320+extraHeader,1000,50);label('品項',56,354+extraHeader,25);label('數量',680,354+extraHeader,25,'#243f35','right');label('單價',840,354+extraHeader,25,'#243f35','right');label('小計',1020,354+extraHeader,25,'#243f35','right');
   let y=370+extraHeader;for(const r of page){

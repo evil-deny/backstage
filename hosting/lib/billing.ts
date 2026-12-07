@@ -1,3 +1,4 @@
+import {receivePayment} from './receive-payment';
 import {planSettlements} from '../public/settlement-model.js';
 import {pillarBillStatements} from './pillar';
 import {planCollection} from '../public/billing-collection.js';
@@ -10,10 +11,13 @@ export async function billingData(db:D1Database){
  const people=result[3].results.map((r:any)=>JSON.parse(r.body));
  return {pillarRecords:result[4].results.map((r:any)=>JSON.parse(r.body)),revision:Number((result[0].results[0] as any)?.revision??0),bills:result[1].results.map((r:any)=>JSON.parse(r.body)),manualReturns:result[2].results.map((r:any)=>JSON.parse(r.body)),deletedPeople:people.filter((p:any)=>!p.purgedAt),removedPersonKeys:people.filter((p:any)=>p.purgedAt).map((p:any)=>p.key)};
 }
-export async function billingAction(db:D1Database,path:string,method:string,b:any,orders:any[],products:any[],memberEmails:string[]=[]){
+export async function billingAction(db:D1Database,path:string,method:string,b:any,orders:any[],products:any[],memberEmails:string[]=[],actor:string='admin'){
  const data=await billingData(db);
  if(method==='GET'&&path==='/api/admin/billing')return data;
  if(method!=='POST')fail(405,'不支援的結帳操作');
+ if(path==='/api/admin/billing/receive')return receivePayment(db,b,orders,products,data,memberEmails,actor);
+ if(b.receipt&&['/api/admin/billing/collect','/api/admin/billing/collect-batch','/api/admin/billing/paid'].includes(path)){const result=await receivePayment(db,b,orders,products,data,memberEmails,actor);return path.endsWith('/collect-batch')?result:result.bills[0];}
+ if(!b.receipt&&['/api/admin/billing/collect','/api/admin/billing/collect-batch','/api/admin/billing/paid'].includes(path)&&data.bills.some(i=>i.payments?.length&&(i.id===b.invoiceId||i.orders.some(o=>b.orderIds?.includes(o.id)))))fail(400,'此單已有簽名收款，請更新頁面並輸入實收金額與簽名');
  if(b.revision!==data.revision)fail(409,'結帳資料已更新，請重新整理後再操作');
  const id=typeof b.requestId==='string'&&/^[a-zA-Z0-9-]{8,100}$/.test(b.requestId)?b.requestId:fail(400,'請提供有效結帳操作編號');
  const guard=crypto.randomUUID(),statements=[db.prepare("UPDATE billing_state SET revision=revision+1 WHERE id='main' AND revision=?").bind(data.revision),db.prepare('INSERT INTO mutation_guards(id,ok) VALUES(?,changes())').bind(guard)];
