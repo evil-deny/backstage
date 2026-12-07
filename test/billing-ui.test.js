@@ -42,10 +42,10 @@ test('同人當日三張原單逐張核對；收款後自待處理清單移除�
 });
 test('每張原單時價獨立輸入，租金電費只帶入一次，圖片保留費用品項',async()=>{
  const h=setup(),orders=[{id:'market-order',name:'乙',phone:'',channel:'order',createdAt:'2026-12-05T00:00:00Z',status:'new',revision:1,items:[{id:'p1',name:'時價豆腐',qty:2,price:0,market:true,unit:'板'},{id:'fee-rent',name:'租金位子（景美）',category:'額外費用',qty:1,price:2500,unit:'筆'},{id:'fee-electricity',name:'電費',category:'額外費用',qty:1,price:500,unit:'筆'}],returns:[]}],data={revision:0,bills:[],manualReturns:[],deletedPeople:[],removedPersonKeys:[]};let sent;
- try{const ui=initBilling({api:async(path,method,body)=>{sent=body;return {...buildBill(body,orders,[],[]),id:'market-bill',paidAt:'now'};},ask:async()=>true,toast(){},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>{},run:h.run,csv(){}});ui.update(data);
+ try{const ui=initBilling({api:async(path,method,body)=>{if(path==='admin/billing/market-prices'){for(const price of body.prices)orders[0].items.find(i=>i.id===price.id).settlementPriceCents=Math.round(price.price*100);orders[0].revision++;return orders[0];}sent=body;return {...buildBill(body,orders,[],[]),id:'market-bill',paidAt:'now'};},ask:async()=>true,toast(){},getOrders:()=>orders,getProducts:()=>[],refresh:async()=>{},run:h.run,csv(){}});ui.update(data);
  assert.match(h.els.get('billingQueueList').innerHTML,/data-queue-market=/);assert.match(h.els.get('billingQueueList').innerHTML,/data-collect-order="market-order" disabled/);
  h.els.get('billingQueueList').oninput({target:{closest:()=>({value:'150',dataset:{queueMarket:JSON.stringify(['market-order','p1'])}})}});
- await h.click({collectOrder:'market-order'});assert.equal(sent.marketPrices[JSON.stringify(['market-order','p1'])],150);assert.equal(sent.rent,0);assert.equal(sent.utilities,0);assert.deepEqual(sent.manualItems,[]);
+ await h.click({saveMarket:'market-order'});await h.click({collectOrder:'market-order'});assert.equal(orders[0].items[0].settlementPriceCents,15000);assert.equal(sent.rent,0);assert.equal(sent.utilities,0);assert.deepEqual(sent.manualItems,[]);
  const bill=buildBill(sent,orders,[],[]);assert.equal(bill.payableCents,330000);assert(billImageRows(bill).some(r=>r.name==='租金位子（景美）'));assert.match(h.els.get('billDetailBody').innerHTML,/NT\$ 3,300/);
  }finally{delete globalThis.document;}
 });

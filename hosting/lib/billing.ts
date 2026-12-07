@@ -1,7 +1,8 @@
+import {planSettlements} from '../public/settlement-model.js';
 import {pillarBillStatements} from './pillar';
 import {planCollection} from '../public/billing-collection.js';
 import {billAccountEmails} from '../public/staff-account-model.js';
-import {buildBill,personKey} from '../public/billing-model.js';
+import {buildBill,personKey,cents} from '../public/billing-model.js';
 const fail=(status:number,message:string):never=>{throw Object.assign(new Error(message),{status});};
 export async function billingData(db:D1Database){
  await db.prepare("INSERT OR IGNORE INTO billing_state(id,revision) VALUES('main',0)").run();
@@ -21,6 +22,9 @@ export async function billingAction(db:D1Database,path:string,method:string,b:an
   const row=await db.prepare('SELECT body FROM pillar_records WHERE id=? AND deleted_at IS NULL').bind(b.recordId).first<any>();if(!row)fail(404,'找不到柱錢紀錄');statements.push(db.prepare('UPDATE pillar_records SET deleted_at=?,revision=revision+1 WHERE id=?').bind(new Date().toISOString(),b.recordId));bill={ok:true};
  }else if(path==='/api/admin/billing/confirm-correction'){
   bill=data.bills.find(i=>i.id===b.invoiceId)??fail(404,'找不到收款紀錄');if(!bill.paidAt||!bill.paymentNeedsReview)fail(409,'此收款沒有待核對差額');bill={...bill,collectedCents:bill.payableCents,paymentNeedsReview:false,correctionConfirmedAt:new Date().toISOString()};statements.push(db.prepare('UPDATE billing_invoices SET body=? WHERE id=?').bind(JSON.stringify(bill),bill.id));
+ }else if(path==='/api/admin/billing/market-prices'){
+  const order=orders.find(o=>o.id===b.orderId)??fail(404,'找不到訂單');if(order.revision!==b.orderRevision||data.bills.some(i=>i.orders.some(ref=>ref.id===order.id)))fail(409,'訂單已結帳或更新，請重新整理');if(order.deletedAt||order.status==='cancelled')fail(400,'訂單不能設定時價');if(!Array.isArray(b.prices)||!b.prices.length)fail(400,'請填寫時價單價');const seen=new Set();for(const price of b.prices){const item=order.items.find(i=>i.id===price.id&&i.market);if(!item||seen.has(price.id))fail(400,'時價品項錯誤');seen.add(price.id);item.settlementPriceCents=cents(price.price);}
+  statements.push(db.prepare('UPDATE order_records SET body=?,revision=revision+1 WHERE id=? AND revision=?').bind(JSON.stringify(order),order.id,b.orderRevision),db.prepare('INSERT INTO mutation_guards(id,ok) VALUES(?,changes())').bind(guard+'-prices'));bill={...order,revision:order.revision+1};
  }else if(path==='/api/admin/billing/collect-batch'){
   const plan=planCollection(b,orders,products,data.bills,data.manualReturns),keys=new Set(plan.personKeys);
   if([...keys].some(key=>data.removedPersonKeys.includes(key)||data.deletedPeople.some(p=>p.key===key)))fail(409,'勾選的批發人已刪除，請先還原');
@@ -41,7 +45,7 @@ export async function billingAction(db:D1Database,path:string,method:string,b:an
   if(data.bills.some(i=>i.id===id))fail(409,'此結帳單已建立，請重新整理查看');
   const current=orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(b.person)).map(o=>({id:o.id,revision:o.revision})).sort((a,b)=>a.id.localeCompare(b.id));
   if(!Array.isArray(b.orderRevisions)||b.orderRevisions.some((o:any)=>!o||typeof o.id!=='string'||!Number.isSafeInteger(o.revision))||JSON.stringify([...b.orderRevisions].sort((a,b)=>String(a.id).localeCompare(String(b.id))))!==JSON.stringify(current))fail(409,'這位批發人的訂單或退貨已更新，請重新整理再確認金額');
-  bill={...buildBill(b,orders,products,data.bills,data.manualReturns),id,createdAt:new Date().toISOString(),paidAt:path.endsWith('/collect')?new Date().toISOString():null};bill.accountEmails=billAccountEmails(bill,orders,memberEmails);
+  const computed=path.endsWith('/collect')&&b.orderIds?.length===1?planCollection(b,orders,products,data.bills,data.manualReturns).entries[0].bill:buildBill(b,orders,products,data.bills,data.manualReturns);bill={...computed,id,createdAt:new Date().toISOString(),paidAt:path.endsWith('/collect')?new Date().toISOString():null};bill.accountEmails=billAccountEmails(bill,orders,memberEmails);
   if(path.endsWith('/collect')&&bill.orders.length!==1)fail(400,'請逐張原訂單核對收款');
   // Check every relevant order snapshot: returns and shipping can race with checkout.
   for(const o of orders.filter(o=>o.channel==='order'&&personKey(o)===personKey(bill.person))){
@@ -86,7 +90,7 @@ export async function billingAction(db:D1Database,path:string,method:string,b:an
   statements.push(db.prepare('UPDATE order_records SET body=?,revision=revision+1 WHERE id=? AND revision=?').bind(JSON.stringify(updated),order.id,order.revision),db.prepare('INSERT INTO mutation_guards(id,ok) VALUES(?,changes())').bind(guard+'-order-payment'));
   bill={...updated,revision:order.revision+1};
  }else if(path==='/api/admin/billing/paid'){
-  bill=data.bills.find(i=>i.id===b.invoiceId)??fail(404,'找不到結帳單');if(bill.deletedAt)fail(409,'請先還原結帳紀錄');if(bill.paidAt)fail(409,'此結帳單已收款');bill={...bill,paidAt:new Date().toISOString()};
+  bill=data.bills.find(i=>i.id===b.invoiceId)??fail(404,'找不到結帳單');if(bill.deletedAt)fail(409,'請先還原結帳紀錄');if(bill.paidAt)fail(409,'此結帳單已收款');const updated=planSettlements(orders.filter(o=>personKey(o)===personKey(bill.person)),products,data.bills.filter(i=>personKey(i.person)===personKey(bill.person)),data.manualReturns.filter(r=>personKey(r.person)===personKey(bill.person))).find(e=>e.bill.id===bill.id);if(updated)bill=updated.bill;for(const order of orders.filter(o=>personKey(o)===personKey(bill.person)))statements.push(db.prepare('INSERT INTO mutation_guards(id,ok) SELECT ?,COUNT(*) FROM order_records WHERE id=? AND revision=?').bind(guard+'-paid-'+order.id,order.id,order.revision));bill={...bill,paidAt:new Date().toISOString()};
   statements.push(db.prepare('UPDATE billing_invoices SET body=? WHERE id=?').bind(JSON.stringify(bill),bill.id));
  }else fail(404,'找不到結帳操作');
  if(bill?.id&&bill?.lines)statements.push(...pillarBillStatements(db,bill));

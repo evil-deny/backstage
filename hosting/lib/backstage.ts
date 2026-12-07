@@ -1,3 +1,4 @@
+import {staffOrdersWithSettlement} from './staff-settlement';
 import {financeAction} from './finance';
 import {editReturn} from './return-edit';
 import {pillarOrderStatement} from './pillar';
@@ -116,12 +117,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
    const [orders,billing,rule,attendance]=await Promise.all([createRepository(db).orders(),billingData(db),db.prepare("SELECT body FROM bonus_settings WHERE id='main'").first<any>(),db.prepare("SELECT body FROM bonus_attendance").all<any>()]);
    return reply(200,staffAccountSummary(email,orders,billing.bills,rule?JSON.parse(rule.body):defaultBonusSettings(),month,members.map(m=>m.email),attendance.results.map(r=>JSON.parse(r.body)),billing.manualReturns));
   }
-  if(path==='/api/staff/my-orders'&&method==='GET'){
-   const email=await staffEmail(request,db),rows=await db.prepare(`SELECT o.body,o.revision,json_extract(i.body,'$.paidAt') AS paid_at
-    FROM order_records o LEFT JOIN billing_claims c ON c.order_id=o.id LEFT JOIN billing_invoices i ON i.id=c.invoice_id
-    WHERE json_extract(o.body,'$.orderedBy')=? AND json_extract(o.body,'$.deletedAt') IS NULL ORDER BY o.rowid DESC`).bind(email).all<any>();
-   return reply(200,rows.results.map(row=>{const order=JSON.parse(row.body),paidAt=order.paymentConfirmedAt||row.paid_at||null;return {...order,revision:row.revision,paymentStatus:paidAt?'paid':'unpaid',paidAt};}));
-  }
+  if(path==='/api/staff/my-orders'&&method==='GET')return reply(200,await staffOrdersWithSettlement(db,await staffEmail(request,db)));
   if(path==='/api/staff/access')return staff?reply(200,{staff:true,admin}):reply(401,{error:'請使用白名單 Google 帳號登入員工系統'});
   if(path==='/api/health')return reply(200,{ok:true});
   if(path==='/api/auth/config'&&method==='GET')return reply(200,{provider:'google',configured:!!config.GOOGLE_CLIENT_ID});
@@ -139,6 +135,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/admin/finance')return reply(200,await financeAction(db,method,b,url.searchParams.get('month')||'',await staffEmail(request,db)));
   if(path==='/api/admin/returns/form'&&method==='GET')return reply(200,await personReturnForm(db));
   if(path==='/api/admin/returns'&&method==='POST'){const result=await createPersonReturn(db,b,await staffEmail(request,db));return reply(result.replayed?200:201,result.entry);}
+  if(path==='/api/admin/returns/delete'&&method==='POST')return reply(200,await editReturn(db,{...b,qty:0,delete:true},await staffEmail(request,db)));
   if(path==='/api/admin/returns/edit'&&method==='POST')return reply(200,await editReturn(db,b,await staffEmail(request,db)));
   if(path==='/api/admin/manual-orders/people'&&method==='GET')return reply(200,await manualOrderPeople(db));
   if(path==='/api/admin/manual-orders'&&method==='POST'){const result=await createManualOrder(db,b);return reply(result.replayed?200:201,result.order);}

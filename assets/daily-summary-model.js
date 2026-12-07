@@ -1,4 +1,4 @@
-import {shippedQuantity} from './fulfillment.js';
+import {shippedQuantity,isBuji} from './fulfillment.js';
 export const taiwanDay=iso=>new Date(iso).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
 export const supplyName=category=>String(category||'').startsWith('兩天一次')?'兩天一次':category||'其他品項';
 export function defaultDailySupply(date){
@@ -16,7 +16,7 @@ export function summarizeDaily(orders,bills,products,{date,supply='all',status='
   if(status==='pending'&&!pending||status==='shipped'&&pending)continue;
   let included=false;
   for(const item of order.items){
-   const category=supplyName(item.category||catalog.get(item.id)?.category||(item.custom?'客製化品項':'其他品項'));
+   const category=isBuji(item)?'每日叫貨':supplyName(item.category||catalog.get(item.id)?.category||(item.custom?'客製化品項':'其他品項'));
    if(!['兩天一次','每日叫貨'].includes(category)||category==='額外費用'||item.fee||['fee-rent','fee-rent-2','fee-electricity','fee-pillar'].includes(item.id)||/^(租金|廠電費|電費)/.test(item.name||''))continue;
    if(supply!=='all'&&category!==supply)continue;
    included=true;

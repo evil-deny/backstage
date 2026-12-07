@@ -1,5 +1,5 @@
-import {renderDailyImages,shareDailyImages} from './daily-share.js?v=20261206';
-import {summarizeDaily,taiwanDay,defaultDailySupply} from './daily-summary-model.js?v=partner-breakdown-20261206';
+import {renderDailyImages,shareDailyImages} from './daily-share.js?v=consistent-20261207';
+import {summarizeDaily,taiwanDay,defaultDailySupply} from './daily-summary-model.js?v=consistent-20261207';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=c=>'NT$ '+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
 const quantity=units=>[...units].map(([unit,qty])=>qty.toLocaleString('zh-TW')+' / '+unit).join('、')||'0';

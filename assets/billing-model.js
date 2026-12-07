@@ -18,10 +18,10 @@ export function returnCredits(orders,bills,person,currentLines=[],manualReturns=
    if(o.deletedAt||!['new','picking','shipped','returned'].includes(o.status)||!original)continue;
    const price=original.price;
    if(!original.market&&typeof price==='number'&&Number.isFinite(price)&&price>0)line={unitPriceCents:cents(price)};
-   else{rows.push({key,orderId:o.id,name:r.name,qty:r.qty,unit:r.unit??original.unit??'件',returnedAt:r.returnedAt||o.createdAt,unitPriceCents:null,amountCents:null,appliedCents,remainingCents:0,unpriced:true});continue;}
+   else{rows.push({deletedAt:r.deletedAt,key,orderId:o.id,name:r.name,qty:r.qty,unit:r.unit??original.unit??'件',returnedAt:r.returnedAt||o.createdAt,unitPriceCents:null,amountCents:null,appliedCents,remainingCents:0,unpriced:true});continue;}
   }
   const amountCents=Math.round(r.qty*line.unitPriceCents);
-  rows.push({key,orderId:o.id,name:r.name,qty:r.qty,unit:r.unit??'件',returnedAt:r.returnedAt||o.createdAt,unitPriceCents:line.unitPriceCents,amountCents,appliedCents,remainingCents:Math.max(0,amountCents-appliedCents)});
+  rows.push({deletedAt:r.deletedAt,key,orderId:o.id,name:r.name,qty:r.qty,unit:r.unit??'件',returnedAt:r.returnedAt||o.createdAt,unitPriceCents:line.unitPriceCents,amountCents,appliedCents,remainingCents:Math.max(0,amountCents-appliedCents)});
  }
  // A bill created before shipping keeps its agreed quantity. Unshipped goods become a separate credit.
  for(const bill of bills.filter(b=>personKey(b.person)===personKey(person)))for(const ref of bill.orders.filter(r=>['new','picking'].includes(r.status))){
@@ -47,7 +47,7 @@ export function buildBill(input,orders,products,bills,manualReturns=[]){
   if(chosen.length!==1)invalid('此訂單已結帳、已取消或不屬於選取的批發人與日期，請重新整理');
  }
  const lines=chosen.flatMap(o=>o.items.filter(i=>billingQuantity(o,i)>0).map(i=>{
-  const key=JSON.stringify([o.id,i.id]),p=products.find(p=>p.id===i.id),unitPriceCents=i.market?cents(input.marketPrices?.[key]):cents(i.price);
+  const key=JSON.stringify([o.id,i.id]),p=products.find(p=>p.id===i.id),unitPriceCents=i.market?cents(input.marketPrices?.[key]??(Number.isSafeInteger(i.settlementPriceCents)?i.settlementPriceCents/100:undefined)):cents(i.price);
   return {id:i.id,orderId:o.id,date:billingDay(o.createdAt),name:i.name,code:i.code??i.id,category:i.category??(i.custom?'客製化品項':p?.category??'未記錄分類'),qty:billingQuantity(o,i),unit:i.unit??'件',unitPriceCents,grossCents:Math.round(billingQuantity(o,i)*unitPriceCents)};
  }));
  if(!Array.isArray(input.manualItems)||input.manualItems.length>100)invalid('手填品項格式錯誤');
@@ -55,7 +55,7 @@ export function buildBill(input,orders,products,bills,manualReturns=[]){
  const rentCents=cents(input.rent),utilitiesCents=cents(input.utilities??0),goodsCents=lines.reduce((s,i)=>s+i.grossCents,0),manualCents=manualItems.reduce((s,i)=>s+i.grossCents,0),chargesCents=goodsCents+manualCents+rentCents+utilitiesCents;
  if(!Number.isSafeInteger(chargesCents)||chargesCents>1e12)invalid('結帳總額超過上限');
  if(!chosen.length&&!manualItems.length&&!rentCents&&!utilitiesCents)invalid('此日沒有未結帳訂單，請加入手填品項、租金或廠電費');
- const available=returnCredits(orders,bills,person,lines,manualReturns);let remaining=chargesCents;
+ const available=input.applyCredits===false?[]:returnCredits(orders,bills,person,lines,manualReturns);let remaining=chargesCents;
  const credits=available.filter(c=>c.remainingCents>0).map(c=>{const appliedCents=Math.min(remaining,c.remainingCents);remaining-=appliedCents;return {...c,appliedCents};}).filter(c=>c.appliedCents>0);
  const availableCreditCents=available.reduce((s,c)=>s+c.remainingCents,0),creditCents=chargesCents-remaining;
  return {person,date,orders:chosen.map(o=>({id:o.id,revision:o.revision,status:o.status})),lines,manualItems,rentCents,utilitiesCents,goodsCents,manualCents,chargesCents,credits,creditCents,payableCents:remaining,carryCents:availableCreditCents-creditCents};
