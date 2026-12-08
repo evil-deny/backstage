@@ -88,7 +88,8 @@ export async function redactSnapshot(snapshot,markers){
  const invoices=t.billing_invoices.rows.map(r=>({...JSON.parse(r.body),id:r.id})),manual=t.billing_manual_returns.rows.map(r=>JSON.parse(r.body));
  const ids=new Set([...t.order_records.rows.map(r=>r.id),...t.billing_claims.rows.map(r=>r.order_id),...invoices.flatMap(b=>[...(b.orders||[]).map(o=>o.id),...(b.lines||[]).map(l=>l.orderId),...(b.credits||[]).map(c=>c.orderId)]).filter(Boolean)]);
  const targets=(await Promise.all([...ids].map(async id=>hashes.has(await hashId(id))?id:null))).filter(Boolean);
- const plan=erasurePlan(targets,invoices,manual,t.billing_claims.rows),deletedBills=new Set(plan.invoiceIds),deletedReturns=new Set(plan.manualReturnIds),deletedOrders=new Set(targets);
+ const invoiceTargets=(await Promise.all(invoices.map(async b=>hashes.has(await hashId('invoice:'+b.id))?b.id:null))).filter(Boolean);
+ const plan=erasurePlan(targets,invoices,manual,t.billing_claims.rows,invoiceTargets),deletedBills=new Set(plan.invoiceIds),deletedReturns=new Set(plan.manualReturnIds),deletedOrders=new Set(targets);
  t.order_records.rows=t.order_records.rows.filter(r=>!deletedOrders.has(r.id));
  t.billing_invoices.rows=t.billing_invoices.rows.filter(r=>!deletedBills.has(r.id));
  t.billing_claims.rows=t.billing_claims.rows.filter(r=>!deletedBills.has(r.invoice_id)&&!deletedOrders.has(r.order_id));

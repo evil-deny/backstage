@@ -1,6 +1,6 @@
 // Delete complete accounting snapshots so no stale paid totals or credits survive.
-export function erasurePlan(orderIds,invoices,manualReturns,claims=[]){
- const targets=new Set(orderIds),bills=new Set(),returns=new Set();
+export function erasurePlan(orderIds,invoices,manualReturns,claims=[],invoiceIds=[]){
+ const targets=new Set(orderIds),bills=new Set(invoiceIds),returns=new Set();
  let changed=true;
  while(changed){changed=false;
   for(const bill of invoices){

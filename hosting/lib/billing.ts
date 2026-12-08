@@ -1,3 +1,4 @@
+import {invoicePurgePreview,purgeInvoice} from './invoice-purge';
 import {receivePayment} from './receive-payment';
 import {planSettlements} from '../public/settlement-model.js';
 import {pillarBillStatements} from './pillar';
@@ -20,6 +21,8 @@ export async function billingAction(db:D1Database,path:string,method:string,b:an
  if(!b.receipt&&['/api/admin/billing/collect','/api/admin/billing/collect-batch','/api/admin/billing/paid'].includes(path)&&data.bills.some(i=>i.payments?.length&&(i.id===b.invoiceId||i.orders.some(o=>b.orderIds?.includes(o.id)))))fail(400,'此單已有簽名收款，請更新頁面並輸入實收金額與簽名');
  if(b.revision!==data.revision)fail(409,'結帳資料已更新，請重新整理後再操作');
  const id=typeof b.requestId==='string'&&/^[a-zA-Z0-9-]{8,100}$/.test(b.requestId)?b.requestId:fail(400,'請提供有效結帳操作編號');
+ if(path==='/api/admin/billing/purge-invoice-preview')return invoicePurgePreview(db,b.invoiceId,data);
+ if(path==='/api/admin/billing/purge-invoice')return purgeInvoice(db,b,data,actor);
  const guard=crypto.randomUUID(),statements=[db.prepare("UPDATE billing_state SET revision=revision+1 WHERE id='main' AND revision=?").bind(data.revision),db.prepare('INSERT INTO mutation_guards(id,ok) VALUES(?,changes())').bind(guard)];
  let bill:any;
  if(path==='/api/admin/billing/delete-pillar'){

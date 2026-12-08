@@ -11,7 +11,7 @@ import {initBonus} from './bonus-ui.js?v=finance-20261206';
 import {shippedQuantity,shortageQuantity} from './fulfillment.js?v=shipping-policy-20261206';
 import {initDailySummary} from './daily-summary-ui.js?v=consistent-20261207';
 import {initBackups} from './backup-ui.js?v=quota-20261202';
-import {initBilling} from './billing-ui.js?v=review-filter-20261208';
+import {initBilling} from './billing-ui.js?v=purge-bill-20261208';
 import {displayItemName,orderLabel,sourceLabel,sourceClass} from './order-display.js?v=returns-form-20261206';
 import {analyze} from './metrics.js?v=returns-form-20261206';
 import {catalogOrder} from './catalog-order.js';
@@ -108,7 +108,7 @@ initAdminReturn({api,run,toast,refresh});
 const returnEditor=initReturnEditor({api,run,ask,toast,refresh,getOrders:()=>orders});
 const pillar=initPillar({api,run,ask,toast,refresh});
 const finance=initFinance({api,run,ask,toast,csv});
-const billing=initBilling({api,ask,toast,getOrders:()=>orders,getProducts:()=>[...products,...deletedProducts],refresh,run,csv});
+const billing=initBilling({api,ask,toast,getOrders:()=>orders,getProducts:()=>[...products,...deletedProducts],refresh,run,csv,cleanupBackups:()=>backups.cleanup()});
 async function renderStaff(){const data=await api('admin/staff');$('staffAdmins').textContent=data.admins.join('、');$('staffMembers').innerHTML=data.members.map(m=>`<div class="billing-record"><strong>${esc(m.email)}</strong><button class="danger-link" data-remove-staff="${esc(m.email)}">移除員工</button></div>`).join('')||'<p>尚未加入其他員工。</p>';}
 $('addStaff').onclick=()=>run(async()=>{const button=$('addStaff');button.disabled=true;try{await api('admin/staff','POST',{email:$('staffEmail').value});$('staffEmail').value='';await renderStaff();toast('已加入員工白名單');}finally{button.disabled=false;}});
 $('companyStockSearch').addEventListener('input',renderCompanyStock);
