@@ -33,7 +33,7 @@ test('共用商品、訂單與庫存完整流程',async t=>{
  await t.test('送單防重複、保留成交價格、避免超賣',async()=>{
   const r=await request('/api/orders','POST',payload(),false);assert.equal(r.status,201);assert.equal(r.data.total,200);o=(await request('/api/admin/orders')).data[0];
   const again=await request('/api/orders','POST',payload(),false);assert.equal(again.data.id,o.id);p=(await request('/api/admin/products')).data.find(x=>x.id===p.id);assert.equal(p.stock,3);
-  const staff=await request('/api/orders','POST',{...payload('staff'),channel:'order'},false);assert.equal(staff.status,201);assert.equal((await request('/api/admin/orders/'+staff.data.id,'PATCH',{action:'cancel',revision:1})).status,200);
+  assert.equal((await request('/api/orders','POST',{...payload('staff'),channel:'order'},false)).status,401);const staff=await request('/api/orders','POST',{...payload('staff'),channel:'order'},true);assert.equal(staff.status,201);assert.equal((await request('/api/admin/orders/'+staff.data.id,'PATCH',{action:'cancel',revision:1})).status,200);
   assert.equal((await request('/api/orders','POST',payload('too-many',4),false)).status,409);
   assert.equal((await request('/api/orders','POST',{...payload('duplicate'),items:[...payload().items,...payload().items]},false)).status,400);
   assert.equal((await request('/api/orders','POST',payload('decimal',1.5),false)).status,400);

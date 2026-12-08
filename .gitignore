@@ -7,3 +7,14 @@ cloudflare/.wrangler/
 cloudflare/dist/
 cloudflare/.dev.vars*
 cloudflare/backups/
+
+# Private environment and local credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+!.dev.vars.*.example
