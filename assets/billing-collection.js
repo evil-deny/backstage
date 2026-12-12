@@ -1,6 +1,6 @@
 import {collectedCents,outstandingCents} from './payment-model.js?v=signed-receipts-20261207';
-import {planSettlements} from './settlement-model.js?v=signed-receipts-20261207';
-import {buildBill,billingDay,personKey} from './billing-model.js?v=signed-receipts-20261207';
+import {planSettlements} from './settlement-model.js?v=return-date-20261212';
+import {buildBill,billingDay,personKey} from './billing-model.js?v=return-date-20261212';
 const fail=message=>{throw Object.assign(Error(message),{status:400});};
 export function planCollection({orderIds,marketPrices={}},orders,products,bills,manualReturns=[]){
  if(!Array.isArray(orderIds)||!orderIds.length||orderIds.length>100||orderIds.some(id=>typeof id!=='string')||new Set(orderIds).size!==orderIds.length)fail('請勾選 1 至 100 張不重複的訂單');

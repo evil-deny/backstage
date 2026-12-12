@@ -1,6 +1,8 @@
 import {shippedQuantity} from './fulfillment.js';
 // Amounts are integer cents. Historical bills never read today's catalog prices.
 export const billingDay=iso=>new Date(iso).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+// Returns apply on their Taiwan return date or later, never to earlier order days.
+export const creditAppliesOn=(credit,date)=>{const day=billingDay(credit.returnedAt);return /^\d{4}-\d{2}-\d{2}$/.test(day)&&day<=date;};
 export const personKey=p=>JSON.stringify([String(p?.name??'').trim(),String(p?.phone??'').replace(/[\s-]/g,'')]);
 const invalid=message=>{throw Object.assign(new Error(message),{status:400});};
 export function cents(value){if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>1e8||Math.abs(value*100-Math.round(value*100))>0.00001)invalid('金額請填寫非負數，最多兩位小數');return Math.round(value*100);}
@@ -56,7 +58,7 @@ export function buildBill(input,orders,products,bills,manualReturns=[]){
  if(!Number.isSafeInteger(chargesCents)||chargesCents>1e12)invalid('結帳總額超過上限');
  if(!chosen.length&&!manualItems.length&&!rentCents&&!utilitiesCents)invalid('此日沒有未結帳訂單，請加入手填品項、租金或廠電費');
  const available=input.applyCredits===false?[]:returnCredits(orders,bills,person,lines,manualReturns);let remaining=chargesCents;
- const credits=available.filter(c=>c.remainingCents>0).map(c=>{const appliedCents=Math.min(remaining,c.remainingCents);remaining-=appliedCents;return {...c,appliedCents};}).filter(c=>c.appliedCents>0);
- const availableCreditCents=available.reduce((s,c)=>s+c.remainingCents,0),creditCents=chargesCents-remaining;
+ const credits=available.filter(c=>!c.deletedAt&&c.remainingCents>0&&creditAppliesOn(c,date)).map(c=>{const appliedCents=Math.min(remaining,c.remainingCents);remaining-=appliedCents;return {...c,appliedCents};}).filter(c=>c.appliedCents>0);
+ const availableCreditCents=available.filter(c=>!c.deletedAt&&creditAppliesOn(c,date)).reduce((s,c)=>s+c.remainingCents,0),creditCents=chargesCents-remaining;
  return {person,date,orders:chosen.map(o=>({id:o.id,revision:o.revision,status:o.status})),lines,manualItems,rentCents,utilitiesCents,goodsCents,manualCents,chargesCents,credits,creditCents,payableCents:remaining,carryCents:availableCreditCents-creditCents};
 }
