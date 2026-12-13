@@ -3,19 +3,56 @@
   'use strict';
   const API='https://fuyuan-api.fuyuan-gooddenny.workers.dev';
   const ADMIN='https://evil-deny.github.io/backstage/';
-  const SESSION='fuyuan-google-api-grant-v1';
+  const LEGACY_SESSION='fuyuan-google-api-grant-v1';
   const STAFF_SESSION='fuyuan-partner-google-grant-v1';
   const rememberStaff=document.currentScript?.dataset.staffSession==='true';
-  function clearGrant(){sessionStorage.removeItem(SESSION);if(rememberStaff)localStorage.removeItem(STAFF_SESSION);}
+  const SESSION=rememberStaff?'fuyuan-staff-api-grant-v2':'fuyuan-admin-api-grant-v2';
+  // Staff logout must never revoke or erase an administrator's session in the same tab.
+  function clearGrant(expectedToken){
+    for(const [storage,key]of [[sessionStorage,SESSION],...(rememberStaff?[[localStorage,STAFF_SESSION]]:[])]){
+      const raw=storage.getItem(key);if(expectedToken!==undefined){try{if(JSON.parse(raw||'null')?.token!==expectedToken)continue;}catch{continue;}}
+      storage.removeItem(key);
+    }
+  }
   const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  function grant(){try{const saved=rememberStaff?localStorage.getItem(STAFF_SESSION):null;const s=JSON.parse(saved||sessionStorage.getItem(SESSION)||'null');if(s&&s.expires>Date.now()){if(rememberStaff&&!saved)localStorage.setItem(STAFF_SESSION,JSON.stringify(s));return s;}clearGrant();}catch{}return null;}
-  async function request(path,method='GET',body){
+  function grant(){try{
+    if(!rememberStaff&&!sessionStorage.getItem(SESSION)){const legacy=sessionStorage.getItem(LEGACY_SESSION);if(legacy){sessionStorage.setItem(SESSION,legacy);sessionStorage.removeItem(LEGACY_SESSION);}}
+    const saved=rememberStaff?localStorage.getItem(STAFF_SESSION):null,s=JSON.parse(saved||sessionStorage.getItem(SESSION)||'null');
+    if(s?.token&&s.expires>Date.now()){if(rememberStaff&&!saved)localStorage.setItem(STAFF_SESSION,JSON.stringify(s));return s;}
+    clearGrant();
+  }catch{}return null;}
+  async function confirmSession(session,signal){
+    if(!session)return false;
+    const response=await fetch(API+'/api'+(rememberStaff?'/staff/access':'/staff'),{headers:{Accept:'application/json',Authorization:'Bearer '+session.token},credentials:'same-origin',signal});
+    if(response.status===401)return false;if(!response.ok)return null;
+    const data=await response.json();return rememberStaff?data.staff===true:data.admin===true;
+  }
+  async function request(path,method='GET',body,retried=false){
     const session=grant(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
     try{
       const r=await fetch(API+'/api'+path,{method,credentials:'same-origin',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{}),...(session?{Authorization:'Bearer '+session.token}:{})},body:body?JSON.stringify(body):undefined,signal:controller.signal});
       let data;try{data=await r.json();}catch{throw Error('共用資料服務暫時無法回應，請稍後重試。');}
-      if(!r.ok){if(r.status===401){clearGrant();if(rememberStaff&&(path.startsWith('/staff/')||path==='/orders'))window.dispatchEvent(new Event('fuyuan-staff-session-ended'));}throw Object.assign(Error(data.error||'同步失敗'),{status:r.status});}return data;
+      if(!r.ok){
+        if(r.status===401&&!path.startsWith('/auth/')){
+          const active=grant();
+          // A response from a previous login cannot invalidate the newly signed-in session.
+          if(active?.token&&active.token!==session?.token){if(method==='GET'&&!retried)return request(path,method,body,true);throw Object.assign(Error('登入已更新，請重新操作。'),{status:409,authInvalidated:false});}
+          if(session&&active){
+            let confirmed;try{confirmed=await confirmSession(active,controller.signal);}catch{confirmed=null;}
+            const latest=grant();if(latest?.token!==active.token){if(latest&&method==='GET'&&!retried)return request(path,method,body,true);throw Object.assign(Error('登入已更新，請重新操作。'),{status:409,authInvalidated:false});}
+            if(confirmed===null)throw Object.assign(Error('暫時無法確認登入狀態，請稍後重試。'),{status:503,authInvalidated:false});
+            if(confirmed){if(method==='GET'&&!retried)return request(path,method,body,true);throw Object.assign(Error(data.error||'此操作未獲授權，請重新整理後重試。'),{status:403,authInvalidated:false});}
+          }
+          if(session)clearGrant(session.token);
+          if(rememberStaff)window.dispatchEvent(new Event('fuyuan-staff-session-ended'));
+        }
+        throw Object.assign(Error(data.error||'同步失敗'),{status:r.status});
+      }
+      if(session&&path!=='/logout'&&!path.startsWith('/auth/')&&(path.startsWith('/admin/')||path.startsWith('/staff/')||path==='/orders'||path==='/products?channel=order')){
+        const active=grant();if(active?.token!==session.token){if(active&&method==='GET'&&!retried)return request(path,method,body,true);throw Object.assign(Error('登入狀態已更新，請重新整理確認操作結果。'),{status:409,authInvalidated:false});}
+      }
+      return data;
     }catch(e){if(e.name==='AbortError')throw Error('連線逾時，請檢查網路後重試；相同訂單重送不會重複建立。');throw e;}finally{clearTimeout(timer);}
   }
   let googleScript;
@@ -45,6 +82,6 @@
   const ready=Promise.resolve();
   async function products(channel='customer'){return request(channel==='all'?'/admin/products':'/products?channel='+channel);}
   async function loadProducts(channel){for(;;){try{await ready;const data=await products(channel);document.getElementById('fuyuan-sync-block')?.remove();return data;}catch(e){await new Promise(resolve=>block(e.message,resolve));}}}
-  async function signOut(){try{await request('/logout','POST',{});}finally{clearGrant();window.google?.accounts?.id?.disableAutoSelect();}}
+  async function signOut(){const session=grant();try{if(session)await request('/logout','POST',{});}finally{if(session)clearGrant(session.token);window.google?.accounts?.id?.disableAutoSelect();}}
   window.FuyuanCloud={API,ADMIN,ready,request,connect,mountGoogle,products,loadProducts,orders:()=>request('/admin/orders'),place:b=>request('/orders','POST',b),transition:(id,b)=>request('/admin/orders/'+encodeURIComponent(id),'PATCH',b),notice,random,signOut};
 })();
