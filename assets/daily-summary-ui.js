@@ -1,4 +1,4 @@
-import {renderDailyImages,shareDailyImages} from './daily-share.js?v=consistent-20261207';
+import {renderDailyImages,shareDailyImages,dailyShareRows} from './daily-share.js?v=buji-only-20261215';
 import {summarizeDaily,taiwanDay,defaultDailySupply} from './daily-summary-model.js?v=consistent-20261207';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=c=>'NT$ '+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -13,11 +13,11 @@ export function initDailySummary({csv,toast=()=>{}}){
   $('dailyMetrics').innerHTML=metric('叫貨訂單',s.orderCount,s.peopleCount+' 位批發人；'+s.pendingOrders+' 筆未出貨')+metric(s.unpricedQty?'已知叫貨金額':'叫貨商品合計',money(s.amountCents),s.unpricedQty?'尚有時價未定價，非完整金額':'依下單單價或已建立結帳單的時價');
   $('dailySources').innerHTML=s.sources.map(source=>`<section class="panel"><h2>${esc(source.category)}</h2><strong>${esc(money(source.amountCents))}${source.unpricedQty?' ＋ 待定時價':''}</strong></section>`).join('');
   $('dailyRows').innerHTML=s.rows.map(r=>`<tr><td><strong>${esc(r.name)}</strong>${r.category==='每日叫貨'?`<div class="daily-person-list">${r.contributors.map(person=>`<div><span>${esc(person.name)}</span><b>${person.qty.toLocaleString('zh-TW')} / ${esc(r.unit)}</b></div>`).join('')}</div>`:''}</td><td class="quantity-unit">${r.category==='每日叫貨'?'<span class="daily-total-label">總數</span>':''}<span class="daily-quantity-number">${r.qty.toLocaleString('zh-TW')}</span><span class="daily-quantity-unit"> / ${esc(r.unit)}</span></td></tr>`).join('')||'<tr><td colspan="2" class="empty">這一天沒有符合條件的叫貨訂單</td></tr>';
-  $('exportDaily').disabled=!s.rows.length;$('shareDaily').disabled=!s.rows.some(row=>row.category==='每日叫貨');
+  $('exportDaily').disabled=!s.rows.length;$('shareDaily').disabled=!dailyShareRows(s.rows).length;
  }
  const clearImages=()=>{for(const url of imageUrls)URL.revokeObjectURL(url);imageUrls=[];images=[];};
  $('dailyShareDialog').addEventListener('close',clearImages);
- $('shareDaily').onclick=async()=>{const button=$('shareDaily');button.disabled=true;try{clearImages();images=await renderDailyImages(summary.rows,$('dailyDate').value);if(!images.length){toast('沒有每日叫貨商品可分享');return;}imageUrls=images.map(image=>URL.createObjectURL(image.blob));$('dailySharePreview').innerHTML=images.map((image,index)=>`<figure><img src="${imageUrls[index]}" alt="每日叫貨分配表第 ${index+1} 張"><a href="${imageUrls[index]}" download="${esc(image.filename)}">下載第 ${index+1} 張圖片</a></figure>`).join('');$('dailyShareDialog').showModal();}catch(error){toast(error.message||'無法產生圖片');}finally{button.disabled=!summary.rows.some(row=>row.category==='每日叫貨');}};
+ $('shareDaily').onclick=async()=>{const button=$('shareDaily');button.disabled=true;try{clearImages();images=await renderDailyImages(summary.rows,$('dailyDate').value);if(!images.length){toast('這一天沒有布雞叫貨可分享');return;}imageUrls=images.map(image=>URL.createObjectURL(image.blob));$('dailySharePreview').innerHTML=images.map((image,index)=>`<figure><img src="${imageUrls[index]}" alt="布雞叫貨分配表第 ${index+1} 張"><a href="${imageUrls[index]}" download="${esc(image.filename)}">下載第 ${index+1} 張圖片</a></figure>`).join('');$('dailyShareDialog').showModal();}catch(error){toast(error.message||'無法產生圖片');}finally{button.disabled=!dailyShareRows(summary.rows).length;}};
  $('confirmDailyShare').onclick=async()=>{const button=$('confirmDailyShare');button.disabled=true;try{if(!await shareDailyImages(images))toast('此瀏覽器不支援直接分享，請下載圖片後傳到 LINE。');}catch(error){if(error.name!=='AbortError')toast('分享未完成，可再試一次或下載圖片傳到 LINE。');}finally{button.disabled=false;}};
  $('dailyDate').addEventListener('change',()=>{$('dailySupply').value=defaultDailySupply($('dailyDate').value);render();});
  for(const id of ['dailySupply','dailyStatus'])$(id).addEventListener('change',render);
