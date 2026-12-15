@@ -43,7 +43,7 @@ test('管理員可加入與移除員工白名單；我的訂單依驗證帳號�
  assert.equal((await request('/api/admin/staff','POST',{email})).status,200);
  assert.equal((await worker('/api/staff/access')).status,200);
  assert.equal((await worker('/api/admin/staff')).status,401);
- const o=await worker('/api/orders','POST',{requestId:'history-isolation-order',channel:'order',name:'帳號隔離測試',items:[{id:'custom-isolation',name:'自訂測試',custom:true,price:12,qty:1}]});assert.equal(o.status,201);
+ const o=await worker('/api/orders','POST',{requestId:'history-isolation-order',channel:'order',rentAmount:0,name:'帳號隔離測試',items:[{id:'custom-isolation',name:'自訂測試',custom:true,price:12,qty:1}]});assert.equal(o.status,201);
  const own=await worker('/api/staff/my-orders');assert.equal(own.data.length,1);assert.equal(own.data[0].id,o.data.id);
  assert.equal((await request('/api/staff/my-orders')).data.some(x=>x.id===o.data.id),false);
  assert.equal((await request('/api/admin/staff/delete','POST',{email:'owner@example.test'})).status,400);
@@ -58,9 +58,9 @@ test('批發與顧客單位獨立同步、歷史快照、退貨與分析保持�
  const legacy=(await request('/api/products')).data[0];assert.equal(legacy.unit,'件');
  let p=(await request('/api/admin/products','POST',{name:'雙單位測試',category:'測試',type:'豆製品',storage:'冷藏',image:'',price:60,orderPrice:600,orderUnit:'箱',customerUnit:'包',stock:null,orderVisible:true,customerVisible:true})).data;assert.equal(p.id,'p198');
  for(const [channel,unit,price] of [['order','箱',600],['customer','包',60]]){
-  const pub=(await request('/api/products?channel='+channel)).data.find(x=>x.id===p.id);assert.equal(pub.unit,unit);assert.equal(pub.price,price);assert.equal('orderUnit' in pub,false);assert.equal('customerUnit' in pub,false);
+  const pub=(await request('/api/products?channel='+channel)).data.find(x=>x.id===p.id);assert.equal(pub.unit,unit);assert.equal(pub.price,price);if(channel==='customer'){assert.equal('orderUnit' in pub,false);assert.equal('customerUnit' in pub,false);assert.equal(pub.stock,null);assert.equal(typeof pub.inStock,'boolean');}else assert.equal(pub.orderUnit,unit);
  }
- const payload=(channel,unit)=>({requestId:'units-'+channel,channel,name:'單位測試',phone:'0900000000',items:[{id:p.id,qty:2,price:channel==='order'?600:60,unit}]});
+ const payload=(channel,unit)=>({requestId:'units-'+channel,channel,rentAmount:0,name:'單位測試',phone:'0900000000',items:[{id:p.id,qty:2,price:channel==='order'?600:60,unit}]});
  assert.equal((await request('/api/orders','POST',payload('order','包'),true)).status,409);
  const a=await request('/api/orders','POST',payload('order','箱'),true),b=await request('/api/orders','POST',payload('customer','包'),false);assert.equal(a.status,201);assert.equal(b.status,201);
  p=(await request('/api/admin/products')).data.find(x=>x.id===p.id);p=(await request('/api/admin/products/'+p.id,'PATCH',{...p,orderUnit:'盒',customerUnit:'袋'})).data;
@@ -76,7 +76,8 @@ test('批發與顧客單位獨立同步、歷史快照、退貨與分析保持�
  for(const [result,unit] of [[a,'箱'],[b,'包']]){
   let o=(await request('/api/staff/orders', 'GET',undefined,true)).data.find(o=>o.id===result.data.id);assert.equal(o.items[0].unit,unit);
   o=(await request('/api/staff/orders/'+o.id,'PATCH',{revision:o.revision,action:'ship'},true)).data;
-  o=(await request('/api/staff/orders/'+o.id,'PATCH',{revision:o.revision,action:'return',items:[{id:p.id,qty:1}]},true)).data;assert.equal(o.returns[0].unit,unit);orders.push(o);
+  assert.equal((await request('/api/staff/orders/'+o.id,'PATCH',{revision:o.revision,action:'return',items:[{id:p.id,qty:1}]},true)).status,403);
+  o=(await request('/api/admin/orders/'+o.id,'PATCH',{revision:o.revision,action:'return',items:[{id:p.id,qty:1}]},true)).data;assert.equal(o.returns[0].unit,unit);orders.push(o);
  }
  const metrics=analyze(orders);assert.equal(metrics.rows.length,2);assert.deepEqual(metrics.rows.map(r=>r.unit).sort(),['包','箱']);assert.equal(metrics.revenue,660);assert.ok(metrics.rows.every(r=>r.net===1));
  // Keep independent pre-existing tests' shared fixture unchanged.
@@ -160,13 +161,13 @@ test('Google 登入驗證簽章、audience、issuer、驗證信箱、nonce、PKC
 test('顧客免登入送單，員工流程保留揀貨、部分出貨與自訂品項',async()=>{
  const all=(await request('/api/admin/products')).data,p=all.find(p=>p.stock>=3&&p.customerVisible&&p.price>0),q=all.find(q=>q.id!==p.id&&q.stock>=3&&q.orderVisible&&q.price>0);
  const publicOrder=await request('/api/orders','POST',{requestId:'public-customer',channel:'customer',name:'顧客',phone:'0900000000',items:[{id:p.id,qty:1,price:p.price}]},false,'https://evil-deny.github.io');assert.equal(publicOrder.status,201);
- const staffPayload={requestId:'staff-order',channel:'order',name:'員工測試',items:[{id:p.id,qty:1,price:p.price},{id:q.id,qty:2,price:q.price},{id:'custom-test',custom:true,name:'自訂商品',qty:1,price:75}]};
+ const staffPayload={requestId:'staff-order',channel:'order',rentAmount:0,name:'員工測試',items:[{id:p.id,qty:1,price:p.price},{id:q.id,qty:2,price:q.price},{id:'custom-test',custom:true,name:'自訂商品',qty:1,price:75}]};
  assert.equal((await request('/api/orders','POST',staffPayload,true)).status,201);
  assert.equal((await request('/api/orders','POST',{...staffPayload,requestId:'fake-price',channel:'customer',phone:'0900000000'},true)).status,403);
  const staffResult=await request('/api/orders','POST',staffPayload);assert.equal(staffResult.status,201);let o=(await request('/api/admin/orders')).data.find(o=>o.id===staffResult.data.id);
  assert.equal((await request('/api/admin/products')).data.find(i=>i.id===q.id).stock,q.stock-2);
  o=(await request('/api/admin/orders/'+o.id,'PATCH',{revision:o.revision,action:'pick',itemId:p.id,picked:true})).data;assert.equal(o.status,'picking');
- o=(await request('/api/admin/orders/'+o.id,'PATCH',{revision:o.revision,action:'ship',pickedIds:[p.id,'custom-test']})).data;assert.equal(o.total,p.price+75);assert.equal((await request('/api/admin/products')).data.find(i=>i.id===q.id).stock,q.stock);
+ o=(await request('/api/admin/orders/'+o.id,'PATCH',{revision:o.revision,action:'ship',pickedIds:[p.id,'custom-test']})).data;assert.equal(o.total,p.price+q.price*2+75);assert.equal((await request('/api/admin/products')).data.find(i=>i.id===q.id).stock,q.stock);
  assert.equal((await request('/api/admin/orders/'+o.id,'PATCH',{revision:o.revision,action:'return',items:[{id:q.id,qty:1}]})).status,400);
  o=(await request('/api/admin/orders/'+o.id,'PATCH',{revision:o.revision,action:'return',items:[{id:p.id,qty:1},{id:'custom-test',qty:1}]})).data;assert.ok(o.returnClosedAt);assert.equal(o.returns.length,2);
  o=(await request('/api/admin/orders/'+o.id,'PATCH',{revision:o.revision,action:'archive'})).data;assert.ok(o.archivedAt);
@@ -178,9 +179,9 @@ test('員工登入、雙價格隔離、庫存一致、調價保留歷史與管�
  const origin='https://evil-deny.github.io';
  let p=(await request('/api/admin/products','POST',{name:'雙價格測試',category:'測試',type:'豆製品',storage:'冷藏',image:'',price:150,orderPrice:90,stock:4,orderVisible:true,customerVisible:true})).data;
  const customer=(await request('/api/products?channel=customer','GET',undefined,false,origin)).data.find(x=>x.id===p.id);
- const staff=(await request('/api/products?channel=order','GET',undefined,false,origin)).data.find(x=>x.id===p.id);
- assert.equal(customer.price,150);assert.equal(staff.price,90);assert.equal('orderPrice' in customer,false);assert.equal('orderPrice' in staff,false);
- const payload=(channel,price,id)=>({requestId:id,channel,name:'免登入測試',...(channel==='customer'?{phone:'0900000000'}:{}),items:[{id:p.id,price,qty:1}]});
+ const staff=(await request('/api/products?channel=order','GET',undefined,true,origin)).data.find(x=>x.id===p.id);
+ assert.equal(customer.price,150);assert.equal(staff.price,90);assert.equal('orderPrice' in customer,false);assert.equal(staff.orderPrice,90);assert.equal(customer.stock,null);assert.equal(typeof customer.inStock,'boolean');assert.equal((await request('/api/products?channel=order','GET',undefined,false,origin)).status,401);
+ const payload=(channel,price,id)=>({requestId:id,channel,rentAmount:0,name:'免登入測試',...(channel==='customer'?{phone:'0900000000'}:{}),items:[{id:p.id,price,qty:1}]});
  assert.equal((await request('/api/orders','POST',payload('customer',90,'wrong-customer'),false,origin)).status,409);
  assert.equal((await request('/api/orders','POST',payload('order',150,'wrong-staff'),true,origin)).status,409);
  const a=await request('/api/orders','POST',payload('order',90,'anonymous-staff'),true,origin);assert.equal(a.status,201);assert.equal(a.data.total,90);
@@ -198,7 +199,7 @@ test('員工登入、雙價格隔離、庫存一致、調價保留歷史與管�
  assert.equal((await request('/api/admin/products')).data.find(x=>x.id===p.id).stock,4);
  p=(await request('/api/admin/products')).data.find(x=>x.id===p.id);
  p=(await request('/api/admin/products/'+p.id,'PATCH',{...p,orderPrice:0,orderVisible:false})).data;
- assert.equal((await request('/api/products?channel=order','GET',undefined,false)).data.some(x=>x.id===p.id),false);
+ assert.equal((await request('/api/products?channel=order','GET',undefined,true)).data.some(x=>x.id===p.id),false);
  assert.equal((await request('/api/orders','POST',payload('order',0,'hidden-staff'),true)).status,409);
  assert.equal((await request('/api/admin/products/'+p.id,'PATCH',{...p,orderPrice:-1})).status,400);
  const fallback=(await request('/api/admin/products')).data.find(x=>x.id==='p1');assert.equal(fallback.orderPrice,fallback.price);
@@ -222,14 +223,14 @@ test('新增員工價欄位保留既有商品、庫存與原價',()=>{
 
 test('白名單員工訂單保留自訂開單、揀貨、部分出貨、退貨及結案，商品管理仍受保護',async()=>{
  const origin='https://evil-deny.github.io';
- const p=(await request('/api/products?channel=order','GET',undefined,false)).data.find(p=>p.stock>=3&&p.price>0);
- const place=await request('/api/orders','POST',{requestId:'public-staff-workflow',channel:'order',name:'員工流程測試',items:[{id:p.id,price:p.price,qty:2},{id:'custom-public',name:'客製化品項',price:45,qty:1,custom:true}]},true,origin);
+ const fixture=await request('/api/admin/products','POST',{name:'麵腸員工流程測試',category:'公司庫存',type:'測試',storage:'冷藏',price:180,orderPrice:180,stock:10,orderVisible:true,customerVisible:true});assert.equal(fixture.status,201);const p=fixture.data;
+ const place=await request('/api/orders','POST',{requestId:'public-staff-workflow',channel:'order',rentAmount:0,name:'員工流程測試',items:[{id:p.id,price:p.price,qty:2},{id:'custom-public',name:'客製化品項',price:45,qty:1,custom:true}]},true,origin);
  assert.equal(place.status,201);
  let all=await request('/api/staff/orders','GET',undefined,true,origin);assert.equal(all.status,200);
  let o=all.data.find(o=>o.id===place.data.id);assert.equal(o.channel,'order');assert.equal(o.items.length,2);
  const patch=async body=>{const r=await request('/api/staff/orders/'+o.id,'PATCH',{revision:o.revision,...body},true,origin);assert.equal(r.status,200);o=r.data;return r;};
  await patch({action:'pick',itemId:p.id,picked:true});assert.equal(o.status,'picking');
- await patch({action:'ship',pickedIds:[p.id]});assert.equal(o.total,p.price*2);assert.equal(o.items[1].picked,false);
+ await patch({action:'ship',pickedIds:[p.id]});assert.equal(o.total,p.price*2+45);assert.equal(o.items[1].picked,false);
  const stale=await request('/api/staff/orders/'+o.id,'PATCH',{revision:o.revision-1,action:'closeReturn'},true,origin);assert.equal(stale.status,409);
  await patch({action:'return',items:[{id:p.id,qty:1}]});assert.equal(o.returns[0].qty,1);
  assert.equal((await request('/api/admin/products')).data.find(x=>x.id===p.id).stock,p.stock-1);
@@ -242,7 +243,7 @@ test('白名單員工訂單保留自訂開單、揀貨、部分出貨、退貨�
 });
 
 test('顧客送出的訂單出現在同一份員工待出貨清單並可揀貨出貨',async()=>{
- const p=(await request('/api/products?channel=customer','GET',undefined,false)).data.find(p=>p.stock>=1&&p.price>0);
+ const fixture=await request('/api/admin/products','POST',{name:'麵腸顧客流程測試',category:'公司庫存',type:'測試',storage:'冷藏',price:180,orderPrice:180,stock:10,orderVisible:true,customerVisible:true});assert.equal(fixture.status,201);const p=fixture.data;
  const submitted=await request('/api/orders','POST',{requestId:'customer-to-shipping',channel:'customer',name:'顧客同步驗證',phone:'0900000000',items:[{id:p.id,price:p.price,qty:1}]},false,'https://evil-deny.github.io');assert.equal(submitted.status,201);
  const orders=(await request('/api/staff/orders','GET',undefined,true,'https://evil-deny.github.io')).data;
  let order=orders.filter(o=>!o.archivedAt&&['new','picking'].includes(o.status)).find(o=>o.id===submitted.data.id);assert.ok(order);assert.equal(order.channel,'customer');assert.equal(order.items[0].price,p.price);
