@@ -207,14 +207,14 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
    if(b.action==='purgePreview')return reply(200,await purgePreview(db,o));
    if(b.action==='purge')return reply(200,await purgeOrder(db,o,b.revision,b.confirmPermanent,b.billingRevision));
    if(o.deletedAt&&b.action!=='restoreOrder')fail(409,'訂單已刪除，請先還原');
-   if(['delete','cancel','restoreCancelled'].includes(b.action)&&['new','picking','cancelled'].includes(o.status)&&o.items.some(i=>i.shipmentConfirmedAt))fail(409,'已有分單出貨，請先處理其餘分單，不能取消或重新還原整張訂單');
+   if(['cancel','restoreCancelled'].includes(b.action)&&['new','picking','cancelled'].includes(o.status)&&hasManualShipment(o))fail(409,'已有分單出貨，請先處理其餘分單，不能取消或重新還原整張訂單');
    if(noteAction){if(b.previousNote!==(o.adminNote||''))fail(409,'後台備註已由其他管理員修改，請取消編輯後核對新內容');o.adminNote=b.note.trim();}
-   else if(b.action==='delete'){const now=new Date().toISOString();o.deletedArchivedAt=o.archivedAt;o.deletedAt=now;o.archivedAt=now;if(['new','picking'].includes(o.status)){o.status='cancelled';restock=o.items;}}
+   else if(b.action==='delete'){const now=new Date().toISOString();restock=o.items.filter(i=>reservedQuantity(o,i)>0).map(i=>({...i,qty:reservedQuantity(o,i)}));o.deletedArchivedAt=o.archivedAt;o.deletedAt=now;o.archivedAt=now;if(['new','picking'].includes(o.status))o.status='cancelled';}
    else if(b.action==='restoreOrder'&&o.deletedAt){if(o.deletedArchivedAt)o.archivedAt=o.deletedArchivedAt;else delete o.archivedAt;delete o.deletedAt;delete o.deletedArchivedAt;}
    else if(b.action==='restoreCancelled'&&o.status==='cancelled'){
     for(const item of o.items.filter(i=>!i.custom)){const p=await repo.product(item.id);if(p.deletedAt)fail(409,`${item.name} 已刪除，請先還原商品再還原訂單`);if((o.channel==='order'?p.orderUnit:p.customerUnit)!==(item.unit||'件'))fail(409,`${item.name} 的單位已變更，請先核對後再還原訂單`);}
-    restock=o.items.filter(i=>!i.custom).map(i=>({...i,qty:-i.qty}));o.status='new';o.pickSelectionVersion=1;delete o.archivedAt;delete o.shippedAt;delete o.returnClosedAt;
-    for(const item of o.items){item.picked=false;item.pickQty=item.qty;delete item.shippedQty;}markDailyShipped(o);
+    restock=o.items.filter(i=>!i.custom&&!i.shipmentConfirmedAt).map(i=>({...i,qty:-i.qty}));o.status='new';o.pickSelectionVersion=1;delete o.archivedAt;delete o.shippedAt;delete o.returnClosedAt;
+    for(const item of o.items)if(!item.shipmentConfirmedAt){item.picked=false;item.pickQty=item.qty;delete item.shippedQty;}markDailyShipped(o);
    }
    else if(b.action==='pick'&&['new','picking'].includes(o.status)){
     const item=o.items.find(i=>i.id===b.itemId)??fail(400,'揀貨品項錯誤');if(item.shipmentConfirmedAt)fail(409,'此分單已完成出貨，不能再修改勾選');if(b.qty===undefined&&typeof b.picked!=='boolean')fail(400,'揀貨品項錯誤');if(b.picked!==undefined&&typeof b.picked!=='boolean')fail(400,'揀貨勾選狀態錯誤');const qty=b.qty===undefined?plannedQuantity(item):number(b.qty,item.qty);item.pickQty=qty;item.picked=(b.picked??item.picked??false)&&qty>0;(o as any).pickSelectionVersion=1;o.status=o.items.some(i=>i.picked)?'picking':'new';
@@ -224,7 +224,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
     const missing=shortageItems(o);if(!missing.length)fail(400,'沒有尚待補齊的商品');
     restock=missing.map(i=>({...i,qty:-i.qty}));for(const i of o.items)if(missing.some(m=>m.id===i.id)){i.shippedQty=i.qty;i.pickQty=i.qty;i.picked=true;}
     o.shortageCompletedAt=new Date().toISOString();o.shortageCompletion={completedAt:o.shortageCompletedAt,items:missing.map(i=>({id:i.id,qty:i.qty}))};delete o.returnClosedAt;
-   }else if(b.action==='cancel'&&['new','picking'].includes(o.status)){o.status='cancelled';restock=o.items;}
+   }else if(b.action==='cancel'&&['new','picking'].includes(o.status)){restock=o.items.filter(i=>reservedQuantity(o,i)>0).map(i=>({...i,qty:reservedQuantity(o,i)}));o.status='cancelled';}
    else if(b.action==='archive'&&!['new','picking'].includes(o.status)){o.archivedAt=new Date().toISOString();}
    else if(b.action==='closeReturn'&&hasConfirmedShipment(o)){o.returnClosedAt=new Date().toISOString();}
    else if(b.action==='return'&&!(o as any).manualAmountOnly&&hasConfirmedShipment(o)&&!o.deletedAt&&!o.archivedAt&&o.status!=='cancelled'){
