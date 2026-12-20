@@ -163,3 +163,5 @@
 .single-order-card>.panel-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px}.single-order-card>.panel-heading>div{min-width:0}.single-order-card .order-total{font-size:28px;line-height:1.3;font-weight:900;color:#173f51;white-space:nowrap;text-align:right}@media(max-width:600px){.single-order-card>.panel-heading{grid-template-columns:minmax(0,1fr)}.single-order-card .order-total{font-size:26px;justify-self:end}}
 
 #analyticsView .table-wrap table{min-width:820px}#analyticsView th,#analyticsView td{white-space:nowrap}#analyticsView td:first-child{min-width:180px;white-space:normal}
+
+.analysis-product-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.analysis-return-tag{display:inline-block;padding:3px 9px;border-radius:6px;background:#fff7ed;color:#9a3412;font-size:13px;white-space:nowrap}#analysisMetrics{grid-template-columns:repeat(3,minmax(0,1fr))}#analyticsView .table-wrap table{min-width:720px}@media(max-width:600px){#analysisMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}#analysisMetrics>.metric:last-child{grid-column:1/-1}}
