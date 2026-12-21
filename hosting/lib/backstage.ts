@@ -1,3 +1,4 @@
+import {readAdminPage} from './read-pages';
 import {staffOrdersWithSettlement} from './staff-settlement';
 import {financeAction} from './finance';
 import {editReturn} from './return-edit';
@@ -123,6 +124,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/auth/config'&&method==='GET')return reply(200,{provider:'google',configured:!!config.GOOGLE_CLIENT_ID});
   if(path==='/api/products'&&method==='GET'&&url.searchParams.get('channel')==='order'&&!staff)fail(401,'請使用白名單 Google 帳號登入後讀取批發商品');
   if(path.startsWith('/api/admin/')&&!admin)fail(401,'請先使用 Google 帳號登入');
+  if(method==='GET'&&['/api/admin/orders/page','/api/admin/billing/page'].includes(path))return reply(200,await readAdminPage(db,url));
   if(path==='/api/staff')return reply(200,{admin});
   if(path==='/api/login'&&method==='POST'){if(!admin)fail(401,'請使用 Google 帳號登入');return reply(200,{ok:true});}
   const repo=createRepository(db);if(!seeded)seeded=repo.seed().then(()=>repo.initialize()).catch(e=>{seeded=null;throw e;});await seeded;
@@ -154,6 +156,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/logout'&&method==='POST'){await revoke(request,db);return reply(200,{ok:true});}
   if(path==='/api/products'&&method==='GET'){const wholesale=url.searchParams.get('channel')==='order',key=wholesale?'orderVisible':'customerVisible';return reply(200,(await repo.products()).filter(p=>p[key]).map(p=>wholesale?{...p,price:p.orderPrice,unit:p.orderUnit}:{id:p.id,name:p.name,category:p.category,type:p.type,storage:p.storage,image:p.image,price:p.price,unit:p.customerUnit,code:p.code,displayNumber:p.displayNumber,inStock:p.stock===null||p.stock>0,stock:null}));}
   if(path==='/api/admin/catalog'&&method==='GET')return reply(200,await repo.layout());
+  if(path==='/api/admin/billing'&&method==='GET')return reply(200,await billingData(db));
   if(path==='/api/admin/billing'||path.startsWith('/api/admin/billing/'))return reply(200,await billingAction(db,path,method,b,await repo.orders(),await repo.products(true),members.map(m=>m.email),await staffEmail(request,db)));
   if(path.startsWith('/api/admin/catalog/')&&method==='POST'){
    const current=await repo.layout();if(b.revision!==current.revision)fail(409,'商品目錄已更新，請重新整理');

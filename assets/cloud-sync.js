@@ -53,7 +53,24 @@
         const active=grant();if(active?.token!==session.token){if(active&&method==='GET'&&!retried)return request(path,method,body,true);throw Object.assign(Error('登入狀態已更新，請重新整理確認操作結果。'),{status:409,authInvalidated:false});}
       }
       return data;
-    }catch(e){if(e.name==='AbortError')throw Error('連線逾時，請檢查網路後重試；相同訂單重送不會重複建立。');throw e;}finally{clearTimeout(timer);}
+    }catch(e){if(e instanceof TypeError&&/fetch|network|load failed/i.test(e.message))throw Object.assign(Error('無法連接資料服務，請稍後重新整理；若持續發生，請聯絡管理員檢查服務狀態。'),{code:'NETWORK_UNAVAILABLE'});if(e.name==='AbortError')throw Error('連線逾時，請檢查網路後重試；相同訂單重送不會重複建立。');throw e;}finally{clearTimeout(timer);}
+  }
+  async function readPages(path,section){
+    const rows=[];let cursor=null,revision,seen=new Set();
+    do{const query=new URLSearchParams(section?{section}:{});if(cursor!==null)query.set('cursor',String(cursor));const page=await request(path+'?'+query);
+      if(!Array.isArray(page.rows)||!(page.nextCursor===null||Number.isSafeInteger(page.nextCursor)&&page.nextCursor>0))throw Error('資料分頁回應不完整，請重新整理');
+      if(revision!==undefined&&revision!==page.revision)throw Object.assign(Error('資料已更新，請重新整理'),{status:409});revision=page.revision;rows.push(...page.rows);cursor=page.nextCursor;
+      if(cursor!==null){if(seen.has(cursor))throw Error('資料分頁回應重複，請重新整理');seen.add(cursor);}
+    }while(cursor!==null);
+    return {rows,revision};
+  }
+  async function pagedOrders(){return (await readPages('/admin/orders/page')).rows;}
+  async function pagedBilling(){
+    for(let attempt=0;attempt<2;attempt++){try{
+      const sections=['bills','manualReturns','people','pillarRecords'],parts=await Promise.all(sections.map(section=>readPages('/admin/billing/page',section))),revision=parts[0].revision;
+      if(parts.some(part=>part.revision!==revision))throw Object.assign(Error('結帳資料已更新，請重新整理'),{status:409});
+      const people=parts[2].rows;return {revision,bills:parts[0].rows,manualReturns:parts[1].rows.reverse(),deletedPeople:people.filter(p=>!p.purgedAt),removedPersonKeys:people.filter(p=>p.purgedAt).map(p=>p.key),pillarRecords:parts[3].rows.reverse()};
+    }catch(error){if(error.status!==409||attempt===1)throw error;}}
   }
   let googleScript;
   function loadGoogle(){
@@ -83,5 +100,5 @@
   async function products(channel='customer'){return request(channel==='all'?'/admin/products':'/products?channel='+channel);}
   async function loadProducts(channel){for(;;){try{await ready;const data=await products(channel);document.getElementById('fuyuan-sync-block')?.remove();return data;}catch(e){await new Promise(resolve=>block(e.message,resolve));}}}
   async function signOut(){const session=grant();try{if(session)await request('/logout','POST',{});}finally{if(session)clearGrant(session.token);window.google?.accounts?.id?.disableAutoSelect();}}
-  window.FuyuanCloud={API,ADMIN,ready,request,connect,mountGoogle,products,loadProducts,orders:()=>request('/admin/orders'),place:b=>request('/orders','POST',b),transition:(id,b)=>request('/admin/orders/'+encodeURIComponent(id),'PATCH',b),notice,random,signOut};
+  window.FuyuanCloud={API,ADMIN,ready,request,pagedOrders,pagedBilling,connect,mountGoogle,products,loadProducts,orders:()=>request('/admin/orders'),place:b=>request('/orders','POST',b),transition:(id,b)=>request('/admin/orders/'+encodeURIComponent(id),'PATCH',b),notice,random,signOut};
 })();

@@ -29,7 +29,7 @@ function ask(message){$('actionMessage').textContent=message;$('actionDialog').s
 $('confirmAction').onclick=()=>{const resolve=confirmResolve;confirmResolve=null;$('actionDialog').close();resolve?.(true);};
 $('actionDialog').addEventListener('close',()=>{const resolve=confirmResolve;confirmResolve=null;resolve?.(false);});
 const status={picking:'揀貨中',new:'待出貨',shipped:'已出貨',returned:'有退貨',cancelled:'已取消'};
-async function api(path,method='GET',body){try{return await FuyuanCloud.request('/'+path,method,body);}catch(e){if(e.status===401)showLogin();throw e;}}
+async function api(path,method='GET',body){try{if(method==='GET'&&path==='admin/orders')return await FuyuanCloud.pagedOrders();if(method==='GET'&&path==='admin/billing')return await FuyuanCloud.pagedBilling();return await FuyuanCloud.request('/'+path,method,body);}catch(e){if(e.status===401)showLogin();throw e;}}
 function toast(message){$('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.remove('show'),6000);}
 function showLogin(){$('workspace').hidden=true;$('login').hidden=false;if(!googleLoginMounted){googleLoginMounted=true;$('googleLoginError').textContent='';$('retryGoogleLogin').hidden=true;FuyuanCloud.mountGoogle($('googleSignIn'),async()=>{googleLoginMounted=false;await refresh();},googleLoginError).catch(googleLoginError);}}
 function googleLoginError(e){googleLoginMounted=false;$('googleLoginError').textContent=e.message;$('retryGoogleLogin').hidden=false;}
