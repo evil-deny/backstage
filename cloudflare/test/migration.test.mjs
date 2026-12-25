@@ -121,7 +121,7 @@ test('帳號大名依實際登入信箱保存，跨裝置讀取，不能指定�
  assert.equal((await(await get(token)).json()).name,'管理員大名');assert.equal((await(await get()).json()).name,'保存的大名');
  assert.equal((await request('staff/profile',{name:''},staffToken)).status,400);assert.equal((await request('staff/profile',{name:'名'.repeat(61)},staffToken)).status,400);
  const history=sql.prepare("SELECT body FROM order_records WHERE json_extract(body,'$.name')='費用測試' LIMIT 1").get();assert(history);
- const snapshot=await snapshotDatabase(db);assert.equal(snapshot.version,5);assert(snapshot.tables.staff_profiles.rows.some(r=>r.name==='保存的大名'));
+ const snapshot=await snapshotDatabase(db);assert.equal(snapshot.version,6);assert(snapshot.tables.staff_profiles.rows.some(r=>r.name==='保存的大名'));
  const restored=new DatabaseSync(':memory:');restored.exec(snapshotToSql(snapshot));assert.equal(restored.prepare('SELECT name FROM staff_profiles WHERE email=?').get('staff@example.test').name,'保存的大名');
  const legacy=structuredClone(snapshot);legacy.version=1;delete legacy.tables.staff_profiles;legacy.schemaSql=legacy.schemaSql.replace(/CREATE TABLE[^;]*staff_profiles[^;]*;/g,'');
  const oldRestored=new DatabaseSync(':memory:');oldRestored.exec(snapshotToSql(legacy));assert.equal(oldRestored.prepare('SELECT COUNT(*) AS n FROM staff_profiles').get().n,0);
@@ -148,6 +148,19 @@ test('訂購五件實出三件仍保留原貨款，列缺貨待補且退貨不�
  const rest=await request(path,{action:'return',revision:4,items:[{id:'p1',qty:2}]},staffToken);assert.equal(rest.status,200);assert(rest.body.returnClosedAt);assert.equal(sql.prepare('SELECT stock FROM inventory').get().stock,20);
 });
 
+
+test('員工帳號備註僅管理員可讀寫，更新版本可辨識資料變更',async()=>{
+ const email='staff@example.test';
+ const read=async(auth=token)=>handleBackstage(new Request('https://api.example.test/api/admin/staff',{headers:{Authorization:'Bearer '+auth}}),db,config);
+ const save=async(body,auth=token)=>handleBackstage(new Request('https://api.example.test/api/admin/staff/note',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(body)}),db,config);
+ const initial=await (await read()).json();assert(initial.members.some(m=>m.email===email));
+ assert.equal((await save({email,note:'測試員工'},staffToken)).status,401);
+ assert.equal((await save({email,note:'測試員工'})).status,200);
+ assert.equal((await (await read()).json()).members.find(m=>m.email===email).note,'測試員工');
+ assert.equal((await save({email:'unknown@example.test',note:'x'})).status,404);
+ const version=async()=>{const r=await handleBackstage(new Request('https://api.example.test/api/admin/version',{headers:{Authorization:'Bearer '+token}}),db,config);return (await r.json()).version;};
+ const before=await version();sql.prepare("UPDATE inventory SET revision=revision+1 WHERE id=(SELECT id FROM inventory LIMIT 1)").run();assert((await version())>before);
+});
 
 test('獎金規則限定管理員、驗證金額、防止覆蓋並備份還原',async()=>{
  const get=async(auth=token)=>handleBackstage(new Request('https://api.example.test/api/admin/bonus-settings',{headers:{Authorization:'Bearer '+auth}}),db,config);
@@ -553,7 +566,7 @@ test('財務費用限定管理員，可新增更正與刪除，拒絕無效金�
 });
 
 test('舊柱錢回填為獨立紀錄，已收款優先且重跑不復活手動刪除的專區紀錄',()=>{
- const local=new DatabaseSync(':memory:');for(const name of readdirSync('../hosting/drizzle').filter(n=>n.endsWith('.sql')&&!n.startsWith('0014_')).sort())local.exec(readFileSync('../hosting/drizzle/'+name,'utf8'));
+ const local=new DatabaseSync(':memory:');for(const name of readdirSync('../hosting/drizzle').filter(n=>n.endsWith('.sql')&&!n.startsWith('0014_')&&!n.startsWith('0016_')).sort())local.exec(readFileSync('../hosting/drizzle/'+name,'utf8'));
  const o={id:'old-pillar',name:'舊柱錢',phone:'',orderedBy:'a@example.test',createdAt:'2026-12-05T16:00:00Z',items:[{id:'fee-pillar',name:'柱錢',qty:1,price:500}],deletedAt:'now'};local.prepare('INSERT INTO order_records VALUES(?,?,?,1)').run(o.id,'old-request',JSON.stringify(o));const bill={id:'paid-pillar',person:{name:o.name,phone:''},date:'2026-12-06',paidAt:'2026-12-06T01:00:00Z',lines:[{id:'fee-pillar',orderId:o.id,grossCents:50000}]};local.prepare('INSERT INTO billing_invoices VALUES(?,?)').run(bill.id,JSON.stringify(bill));const migration=readFileSync('../hosting/drizzle/0014_finance_pillar.sql','utf8');local.exec(migration);const entry=JSON.parse(local.prepare('SELECT body FROM pillar_records').get().body);assert.equal(entry.paid,1);assert.equal(entry.amountCents,50000);assert.equal(entry.person.name,o.name);assert.equal(entry.date,'2026-12-06');assert.equal(local.prepare('SELECT COUNT(*) n FROM pillar_records').get().n,1);local.prepare("UPDATE pillar_records SET deleted_at='hidden'").run();local.exec(migration);assert.equal(local.prepare('SELECT deleted_at FROM pillar_records').get().deleted_at,'hidden');
 });
 

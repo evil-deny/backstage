@@ -1,5 +1,5 @@
 import {erasurePlan,hashId} from '../hosting/lib/order-erasure.mjs';
-export const BUSINESS_TABLES=['inventory','order_records','catalog_state','billing_state','billing_invoices','billing_claims','billing_manual_returns','billing_people','staff_members','order_tombstones','staff_profiles','bonus_settings','bonus_attendance','stock_events','pillar_records','finance_entries'];
+export const BUSINESS_TABLES=['inventory','order_records','catalog_state','billing_state','billing_invoices','billing_claims','billing_manual_returns','billing_people','staff_members','order_tombstones','staff_profiles','bonus_settings','bonus_attendance','stock_events','pillar_records','finance_entries','staff_admin_notes','admin_data_version'];
 export const ALL_TABLES=[...BUSINESS_TABLES,'api_grants','connection_tickets','google_login_challenges','mutation_guards'];
 const quoteId=value=>'"'+value.replaceAll('"','""')+'"';
 export const sha256=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -12,11 +12,16 @@ export async function snapshotDatabase(db){
  // D1 batch executes the reads in a single transaction, keeping stock and orders consistent.
  const results=await db.batch(statements),tables={};
  BUSINESS_TABLES.forEach((name,index)=>{tables[name]={columns:results[index*2+1].results.map(c=>c.name),rows:results[index*2+2].results};});
- return redactSnapshot({format:'fuyuan-d1-snapshot',version:5,exportedAt:new Date().toISOString(),schemaSql:results[0].results.map(r=>r.sql+';').join('\n'),tables},tables.order_tombstones.rows);
+ return redactSnapshot({format:'fuyuan-d1-snapshot',version:6,exportedAt:new Date().toISOString(),schemaSql:results[0].results.map(r=>r.sql+';').join('\n'),tables},tables.order_tombstones.rows);
 }
 
 export function validateSnapshot(snapshot){
- if(snapshot?.format!=='fuyuan-d1-snapshot'||![1,2,3,4,5].includes(snapshot.version)||!snapshot.tables)throw Error('不支援的備份格式');
+ if(snapshot?.format!=='fuyuan-d1-snapshot'||![1,2,3,4,5,6].includes(snapshot.version)||!snapshot.tables)throw Error('不支援的備份格式');
+ if(snapshot.version<6){
+  if(snapshot.schemaSql)snapshot.schemaSql=snapshot.schemaSql.replace(/CREATE TRIGGER[^]*? END;/g,'');
+  if(!snapshot.tables.staff_admin_notes){snapshot.tables.staff_admin_notes={columns:['email','note','updated_at'],rows:[]};if(snapshot.schemaSql)snapshot.schemaSql+='\nCREATE TABLE IF NOT EXISTS staff_admin_notes (email TEXT PRIMARY KEY NOT NULL,note TEXT NOT NULL,updated_at TEXT NOT NULL);';}
+  if(!snapshot.tables.admin_data_version){snapshot.tables.admin_data_version={columns:['id','version'],rows:[{id:'main',version:0}]};if(snapshot.schemaSql)snapshot.schemaSql+='\nCREATE TABLE IF NOT EXISTS admin_data_version (id TEXT PRIMARY KEY NOT NULL,version INTEGER NOT NULL DEFAULT 0);';}
+ }
  if(snapshot.version===1&&!snapshot.tables.staff_profiles){snapshot.tables.staff_profiles={columns:['email','name','updated_at'],rows:[]};if(snapshot.schemaSql)snapshot.schemaSql+='\nCREATE TABLE IF NOT EXISTS staff_profiles (email TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,updated_at TEXT NOT NULL);';}
  if(snapshot.version<3&&!snapshot.tables.bonus_settings){snapshot.tables.bonus_settings={columns:['id','body','revision'],rows:[]};if(snapshot.schemaSql)snapshot.schemaSql+='\nCREATE TABLE IF NOT EXISTS bonus_settings (id TEXT PRIMARY KEY NOT NULL,body TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 0);';}
  if(snapshot.version<3&&!snapshot.tables.bonus_attendance){snapshot.tables.bonus_attendance={columns:['id','body','revision'],rows:[]};if(snapshot.schemaSql)snapshot.schemaSql+='\nCREATE TABLE IF NOT EXISTS bonus_attendance (id TEXT PRIMARY KEY NOT NULL,body TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 0);';}

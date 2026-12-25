@@ -6,6 +6,15 @@ export const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32
 export async function digest(value:string){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');}
 export async function pkce(value:string){return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');}
 const emailAllowed=(email:string,config:AccessConfig)=>(config.ADMIN_EMAILS||'').split(',').map(e=>e.trim().toLowerCase()).filter(Boolean).includes(email.toLowerCase());
+export async function requestAccess(request:Request,db:D1Database,config:AccessConfig){
+ const token=request.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+ if(!config.GOOGLE_CLIENT_ID||!token)return {admin:false,staff:false};
+ const row=await db.prepare("SELECT g.subject,g.email,g.provider,m.email AS member FROM api_grants g LEFT JOIN staff_members m ON m.email=g.email WHERE g.hash=? AND g.expires>? AND g.provider IN ('google','google_staff') AND g.audience=?").bind(await digest(token),Date.now(),config.GOOGLE_CLIENT_ID).first<{subject:string;email:string;provider:string;member:string|null}>();
+ if(!row?.subject||!row.email)return {admin:false,staff:false};
+ const admin=row.provider==='google'&&emailAllowed(row.email,config);
+ const staff=!!row.member||emailAllowed(row.email,{ADMIN_EMAILS:[config.ADMIN_EMAILS,config.STAFF_EMAILS].filter(Boolean).join(',')});
+ return {admin,staff:admin||staff};
+}
 export async function isAdmin(request:Request,db:D1Database,config:AccessConfig){
  if(!config.GOOGLE_CLIENT_ID)return false;
  const bearer=request.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];

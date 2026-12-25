@@ -1,6 +1,17 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {profitLoss} from '../assets/finance-model.js';
+import {unitCostCents} from '../assets/unit-cost.js';
+
+test('歷史批發預設件數暫估並列出核對，明確不同單位不自動猜測',()=>{
+ const products=[{id:'p',name:'布雞',orderUnit:'條',customerUnit:'條',costCents:12000}];
+ const orders=[{id:'o',channel:'order',items:[{id:'p',unit:'件'}]}];
+ const bill={paidAt:'2026-12-06T00:00:00Z',lines:[{id:'p',orderId:'o',name:'布雞',unit:'件',qty:2,grossCents:40000}],payableCents:40000};
+ const r=profitLoss([bill],[],'2026-12',products,orders);
+ assert.equal(r.salesCostCents,24000);assert.equal(r.legacyUnits.length,1);assert.equal(r.missingCosts.length,0);assert.equal(r.estimated,true);
+ assert.equal(profitLoss([bill],[],'2026-12',products,[]).missingCosts.length,1);
+ assert.equal(unitCostCents({orderUnit:'包（15條）',costCents:15000},'1包15條').value,15000);
+});
 test('收款制損益按台灣收款月、費用分類與手動成本支出計算，未收款不列入',()=>{
  const bill={id:'a',date:'2026-11-01',paidAt:'2026-11-30T16:30:00Z',lines:[{id:'p',grossCents:100000},{id:'fee-rent',grossCents:20000},{id:'fee-electricity',grossCents:10000},{id:'fee-pillar',grossCents:5000}],manualItems:[],creditCents:10000,payableCents:125000};
  const entries=[{kind:'cost',date:'2026-12-01',amountCents:40000},{kind:'expense',date:'2026-12-02',amountCents:15000},{kind:'expense',date:'2026-12-02',amountCents:99999,deletedAt:'now'},{kind:'expense',date:'2026-11-02',amountCents:99999}];const r=profitLoss([bill,{...bill,id:'unpaid',paidAt:null}],entries,'2026-12');assert.equal(r.receiptCount,1);assert.equal(r.rows.pillar,5000);assert.equal(r.rows.returns,-10000);assert.equal(r.incomeCents,125000);assert.equal(r.profitCents,70000);assert.equal(profitLoss([bill],[],'2026-11').incomeCents,0);

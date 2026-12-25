@@ -1,9 +1,9 @@
 import {analyzeProducts,productAnalysisCSV} from './product-analysis.js?v=profit-margin-ranking-v1';
 import {costConversionMarkup} from './unit-cost-preview.js?v=clear-conversion-20261215';
-import {unitCostCents} from './unit-cost.js?v=unit-cost-20261208';
+import {unitCostCents} from './unit-cost.js?v=staff-notes-cost-v1';
 import {initAdminReturn} from './admin-return-ui.js?v=20261207';
 import {initReturnEditor} from './return-editor-ui.js?v=consistent-20261207';
-import {initFinance} from './finance-ui.js?v=unit-cost-20261208';
+import {initFinance} from './finance-ui.js?v=staff-notes-cost-v1';
 import {initPillar} from './pillar-ui.js?v=signed-receipts-20261207';
 import {initManualOrder} from './manual-order-ui.js?v=20261206';
 import {initElectricity} from './electricity-ui.js?v=signed-receipts-20261207';
@@ -33,7 +33,18 @@ async function api(path,method='GET',body){try{if(method==='GET'&&path==='admin/
 function toast(message){$('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.remove('show'),6000);}
 function showLogin(){$('workspace').hidden=true;$('login').hidden=false;if(!googleLoginMounted){googleLoginMounted=true;$('googleLoginError').textContent='';$('retryGoogleLogin').hidden=true;FuyuanCloud.mountGoogle($('googleSignIn'),async()=>{googleLoginMounted=false;await refresh();},googleLoginError).catch(googleLoginError);}}
 function googleLoginError(e){googleLoginMounted=false;$('googleLoginError').textContent=e.message;$('retryGoogleLogin').hidden=false;}
-async function refresh(){const result=await Promise.all([api('admin/catalog'),api('admin/orders'),api('admin/billing'),api('admin/bonus-settings')]);const catalog=result[0];orders=result[1];analysisData=result[2];paidOrderIds=new Set(result[2].bills.filter(b=>b.paidAt).flatMap(b=>b.orders.map(o=>o.id)));products=catalog.products;deletedProducts=catalog.deletedProducts;catalogRevision=catalog.revision;for(const id of selectedProducts)if(!products.some(p=>p.id===id))selectedProducts.delete(id);products.sort(catalogOrder);$('workspace').hidden=false;$('login').hidden=true;render();billing.update(result[2]);electricity.update(orders,result[2]);pillar.update(orders,result[2]);returnEditor.update(result[2]);finance.update(result[2].bills,[...products,...deletedProducts],orders);if(view==='finance')await finance.refresh();dailySummary.update(orders,result[2].bills,[...products,...deletedProducts]);bonus.update(orders,result[2].bills,result[3],result[2].manualReturns);if(view==='backups')backups.refresh().catch(()=>{});$('updatedAt').textContent='更新於 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'});}
+async function loadAll(){const result=await Promise.all([api('admin/catalog'),api('admin/orders'),api('admin/billing'),api('admin/bonus-settings')]);const catalog=result[0];orders=result[1];analysisData=result[2];paidOrderIds=new Set(result[2].bills.filter(b=>b.paidAt).flatMap(b=>b.orders.map(o=>o.id)));products=catalog.products;deletedProducts=catalog.deletedProducts;catalogRevision=catalog.revision;for(const id of selectedProducts)if(!products.some(p=>p.id===id))selectedProducts.delete(id);products.sort(catalogOrder);$('workspace').hidden=false;$('login').hidden=true;render();billing.update(result[2]);electricity.update(orders,result[2]);pillar.update(orders,result[2]);returnEditor.update(result[2]);finance.update(result[2].bills,[...products,...deletedProducts],orders);if(view==='finance')await finance.refresh();dailySummary.update(orders,result[2].bills,[...products,...deletedProducts]);bonus.update(orders,result[2].bills,result[3],result[2].manualReturns);if(view==='backups')backups.refresh().catch(()=>{});$('updatedAt').textContent='更新於 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'});}
+let lastDataVersion=null,refreshPromise=null;
+async function refresh(){
+ if(refreshPromise)return refreshPromise;
+ refreshPromise=(async()=>{const state=await api('admin/version');await loadAll();lastDataVersion=state.version;})();
+ try{return await refreshPromise;}finally{refreshPromise=null;}
+}
+async function pollRefresh(){
+ if(refreshPromise)return;
+ const state=await api('admin/version');
+ if(lastDataVersion===null||state.version!==lastDataVersion)await refresh();
+}
 const metric=(title,value,sub)=>`<article class="metric"><p>${title}</p><strong>${value}</strong><small>${sub}</small></article>`;
 const empty='<p class="empty">目前沒有符合的資料</p>';
 function paymentBadge(order){const paid=isOrderPaid(order);return `<span class="billing-payment-status ${paid?'is-paid':'is-unpaid'}">${paid?'已付款':'未付款'}</span>`;}
@@ -116,11 +127,13 @@ const returnEditor=initReturnEditor({api,run,ask,toast,refresh,getOrders:()=>ord
 const pillar=initPillar({api,run,ask,toast,refresh});
 const finance=initFinance({api,run,ask,toast,csv});
 const billing=initBilling({api,ask,toast,getOrders:()=>orders,getProducts:()=>[...products,...deletedProducts],refresh,run,csv,cleanupBackups:()=>backups.cleanup()});
-async function renderStaff(){const data=await api('admin/staff');$('staffAdmins').textContent=data.admins.join('、');$('staffMembers').innerHTML=data.members.map(m=>`<div class="billing-record"><strong>${esc(m.email)}</strong><button class="danger-link" data-remove-staff="${esc(m.email)}">移除員工</button></div>`).join('')||'<p>尚未加入其他員工。</p>';}
+function staffRow(m,admin=false){return `<div class="billing-record staff-note-row"><strong>${esc(m.email)}${admin?' · 管理員':''}</strong><label>帳號備註<input maxlength="120" data-staff-note="${esc(m.email)}" value="${esc(m.note||'')}" placeholder="例如：王小明"></label><button data-save-staff-note="${esc(m.email)}">儲存備註</button>${admin?'':`<button class="danger-link" data-remove-staff="${esc(m.email)}">移除員工</button>`}</div>`;}
+async function renderStaff(){const data=await api('admin/staff');$('staffAdmins').innerHTML=data.admins.map(m=>staffRow(m,true)).join('');$('staffMembers').innerHTML=data.members.map(m=>staffRow(m)).join('')||'<p>尚未加入其他員工。</p>';}
 $('addStaff').onclick=()=>run(async()=>{const button=$('addStaff');button.disabled=true;try{await api('admin/staff','POST',{email:$('staffEmail').value});$('staffEmail').value='';await renderStaff();toast('已加入員工白名單');}finally{button.disabled=false;}});
 $('companyStockSearch').addEventListener('input',renderCompanyStock);
 const views={finance:['財務報表','收入、成本與支出，查看每月損益。'],pillar:['柱錢專區','依月份查看各批發人的柱錢合計與收款情形。'],electricity:['廠電費專區','每月應繳 NT$ 10,000，收款後更新已繳與尚欠金額。'],companyStock:['公司庫存','檢視公司商品的可售庫存，數量以次計算。'],bonus:['獎金累計','每天叫貨逐筆累計，查看每位批發人的達標進度。'],daily:['每日叫貨彙總','彙整當日所有夥伴叫貨，備貨數量一目了然。'],backups:['資料備份','每天自動保存，定期下載到自己的裝置。'],staff:['員工權限','管理可登入員工系統的 Google 信箱。'],billing:['批發結帳','依批發人與日期展開訂單，逐張核對收款。'],refunds:['退貨抵扣','查看退貨金額與下次結帳可抵扣的餘額。'],overview:['營運總覽','從每一份訂單，看見生意的變化。'],products:['商品管理','一份商品目錄，同步管理兩個訂購入口。'],orders:['訂單管理','從接單、出貨到退貨，掌握每一筆進度。'],analytics:['商品分析','把銷售紀錄，變成下一次備貨的依據。']};
 document.addEventListener('click',e=>run(async()=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.saveAdminNote){await adminNotes.saveNote(b.dataset.saveAdminNote,b);return;}if(b.dataset.resetAdminNote){adminNotes.reset(b.dataset.resetAdminNote);return;}if(b.dataset.view){view=b.dataset.view;for(const key of Object.keys(views))$(key+'View').hidden=key!==view;document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.dataset.view===view));[$('pageTitle').textContent,$('pageDescription').textContent]=views[view];if(view==='finance')await finance.refresh();if(view==='staff')await renderStaff();if(view==='backups')await backups.refresh();}
+ if(b.dataset.saveStaffNote){const input=b.closest('.staff-note-row').querySelector('input');b.disabled=true;try{await api('admin/staff/note','POST',{email:b.dataset.saveStaffNote,note:input.value});toast('帳號備註已儲存');}finally{b.disabled=false;}return;}
  if(b.dataset.removeStaff){if(!await ask('確定移除 '+b.dataset.removeStaff+' 的員工權限？'))return;await api('admin/staff/delete','POST',{email:b.dataset.removeStaff});await renderStaff();toast('員工權限已移除');}
  if(b.dataset.image){const p=[...products,...deletedProducts].find(p=>p.id===b.dataset.image);$('imageDialogTitle').textContent=p.name;$('productImagePreview').src=p.image||PRODUCT_FALLBACK;$('productImagePreview').alt=p.name;$('imageDialog').showModal();}
  if(b.dataset.close)$(b.dataset.close).close();if(b.dataset.edit)edit(products.find(p=>p.id===b.dataset.edit));
@@ -153,8 +166,8 @@ $('exportProducts').onclick=()=>csv('商品目錄.csv',[['商品編號','商品'
 $('exportAnalysis').onclick=()=>csv('商品分析.csv',productAnalysisCSV(analysis,r=>productCode([...products,...deletedProducts].find(p=>p.id===r.id)||{id:r.id})));
 $('retryGoogleLogin').onclick=()=>{googleLoginMounted=false;showLogin();};
 FuyuanCloud.ready.then(refresh).catch(e=>{if(!e.message.includes('登入'))toast(e.message);});
-setInterval(()=>{if(!document.hidden&&!$('workspace').hidden&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('[data-admin-note],[data-queue-market]'))refresh().catch(e=>toast(e.message));},60000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('workspace').hidden)refresh().catch(e=>toast(e.message));});
+setInterval(()=>{if(!document.hidden&&!$('workspace').hidden&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('[data-admin-note],[data-queue-market],[data-staff-note]'))pollRefresh().catch(e=>toast(e.message));},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('workspace').hidden)pollRefresh().catch(e=>toast(e.message));});
 
 $('imageDialog').addEventListener('click',e=>{if(e.target===$('imageDialog'))$('imageDialog').close();});
 $('productImagePreview').addEventListener('error',()=>{if(!$('productImagePreview').src.endsWith('/logo.jpg'))$('productImagePreview').src=PRODUCT_FALLBACK;});

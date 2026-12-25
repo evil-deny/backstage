@@ -19,7 +19,7 @@ import {purgeOrder,purgePreview} from './order-purge';
 import {billingData,billingAction} from './billing';
 import {catalogOrder} from '../public/catalog-order.js';
 import {movedCatalog} from '../public/catalog-layout.js';
-import {staffEmail,isStaff,isAdmin,allowedOrigin,corsHeaders,startGoogleLogin,googleLogin,revoke,digest,type AccessConfig} from './google-access';
+import {staffEmail,isStaff,isAdmin,requestAccess,allowedOrigin,corsHeaders,startGoogleLogin,googleLogin,revoke,digest,type AccessConfig} from './google-access';
 type Product={customerUnitsPerOrderUnit?:number|null;costCents?:number|null;id:string;name:string;category:string;type:string;storage:string;image:string;price:number;orderPrice:number;orderUnit:string;customerUnit:string;stock:number|null;orderVisible:boolean;customerVisible:boolean;revision:number;displayNumber?:number|null;code?:string;deletedAt?:string;deletedCode?:string};
 type Item={automaticShipment?:boolean;shipmentConfirmedAt?:string;id:string;name:string;price:number;qty:number;unit?:string;code?:string;category?:string;storage?:string;market:boolean;returnedAt?:string;custom?:boolean;picked?:boolean;pickQty?:number;shippedQty?:number};
 type Order={adminNote?:string;shippingBatchId?:string;shortagePolicy?:string;shortageCompletedAt?:string;shortageCompletion?:any;paymentConfirmedAt?:string;pickSelectionVersion?:number;id:string;channel:string;name:string;phone:string;note:string;createdAt:string;status:string;items:Item[];returns:Item[];total:number;market:boolean;revision:number;shippedAt?:string;returnClosedAt?:string;archivedAt?:string;deletedAt?:string;deletedArchivedAt?:string;requestFingerprint?:string;submittedTotal?:number;submittedMarket?:boolean};
@@ -109,8 +109,11 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   const url=new URL(request.url),path=url.pathname,method=request.method;
   if(!allowedOrigin(request))fail(403,'不允許此來源操作');
   if(method==='OPTIONS')return new Response(null,{status:204,headers:corsHeaders(request)});
-  const members=(await db.prepare('SELECT email,created_at FROM staff_members ORDER BY email').all<any>()).results;config={...config,STAFF_EMAILS:[config.STAFF_EMAILS,...members.map(m=>m.email)].filter(Boolean).join(',')};
-  const admin=await isAdmin(request,db,config),staff=admin||await isStaff(request,db,config);adminNotesVisible=admin&&path.startsWith('/api/admin/');
+  const access=await requestAccess(request,db,config),{admin,staff}=access;
+  const lightweight=['/api/admin/orders/page','/api/admin/billing/page','/api/admin/version'].includes(path);
+  const members=lightweight?[]:(await db.prepare('SELECT email,created_at FROM staff_members ORDER BY email').all<any>()).results;
+  config={...config,STAFF_EMAILS:[config.STAFF_EMAILS,...members.map(m=>m.email)].filter(Boolean).join(',')};
+  adminNotesVisible=admin&&path.startsWith('/api/admin/');
   if(path.startsWith('/api/staff/')&&!staff)fail(401,'請使用白名單 Google 帳號登入員工系統');
   if(path==='/api/staff/profile'&&method==='GET'){const email=await staffEmail(request,db);const profile=await db.prepare('SELECT name FROM staff_profiles WHERE email=?').bind(email).first<any>();const previous=profile?null:await db.prepare("SELECT json_extract(body,'$.name') AS name FROM order_records WHERE json_extract(body,'$.orderedBy')=? AND json_extract(body,'$.deletedAt') IS NULL ORDER BY rowid DESC LIMIT 1").bind(email).first<any>();return reply(200,{name:profile?.name||previous?.name||''});}
   if(path==='/api/staff/account-summary'&&method==='GET'){
@@ -125,6 +128,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/products'&&method==='GET'&&url.searchParams.get('channel')==='order'&&!staff)fail(401,'請使用白名單 Google 帳號登入後讀取批發商品');
   if(path.startsWith('/api/admin/')&&!admin)fail(401,'請先使用 Google 帳號登入');
   if(method==='GET'&&['/api/admin/orders/page','/api/admin/billing/page'].includes(path))return reply(200,await readAdminPage(db,url));
+  if(path==='/api/admin/version'&&method==='GET'){const row=await db.prepare("SELECT version FROM admin_data_version WHERE id='main'").first<any>();return reply(200,{version:row?.version??0});}
   if(path==='/api/staff')return reply(200,{admin});
   if(path==='/api/login'&&method==='POST'){if(!admin)fail(401,'請使用 Google 帳號登入');return reply(200,{ok:true});}
   const repo=createRepository(db);if(!seeded)seeded=repo.seed().then(()=>repo.initialize()).catch(e=>{seeded=null;throw e;});await seeded;
@@ -144,7 +148,19 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/admin/manual-orders'&&method==='POST'){const result=await createManualOrder(db,b);return reply(result.replayed?200:201,result.order);}
   if(path==='/api/admin/bonus-attendance'&&method==='PATCH')return reply(200,await saveAttendance(db,b));
   if(path==='/api/admin/bonus-settings')return reply(200,await bonusSettings(db,method,b));
-  if(path==='/api/admin/staff'&&method==='GET')return reply(200,{members,admins:(config.ADMIN_EMAILS||'').split(',').map(e=>e.trim()).filter(Boolean)});
+  if(path==='/api/admin/staff'&&method==='GET'){
+   const notes=(await db.prepare('SELECT email,note FROM staff_admin_notes').all<any>()).results;
+   const byEmail=new Map(notes.map(n=>[n.email,n.note]));
+   return reply(200,{members:members.map(m=>({...m,note:byEmail.get(m.email)||''})),admins:(config.ADMIN_EMAILS||'').split(',').map(e=>e.trim().toLowerCase()).filter(Boolean).map(email=>({email,note:byEmail.get(email)||''}))});
+  }
+  if(path==='/api/admin/staff/note'&&method==='POST'){
+   const email=typeof b.email==='string'?b.email.trim().toLowerCase():'';
+   const admins=(config.ADMIN_EMAILS||'').split(',').map(e=>e.trim().toLowerCase());
+   if(!members.some(m=>m.email.toLowerCase()===email)&&!admins.includes(email))fail(404,'找不到此員工帳號');
+   if(typeof b.note!=='string'||b.note.length>120)fail(400,'備註最多 120 字');
+   await db.prepare('INSERT INTO staff_admin_notes(email,note,updated_at) VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET note=excluded.note,updated_at=excluded.updated_at').bind(email,b.note.trim(),new Date().toISOString()).run();
+   return reply(200,{ok:true});
+  }
   if((path==='/api/admin/staff'||path==='/api/admin/staff/delete')&&method==='POST'){
    const email=typeof b.email==='string'?b.email.trim().toLowerCase():'';if(email.length>254||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/).test(email))fail(400,'請輸入有效 Google 信箱');
    if((config.ADMIN_EMAILS||'').split(',').map(e=>e.trim().toLowerCase()).includes(email))fail(400,'管理員已具有員工權限，不需新增或移除');
