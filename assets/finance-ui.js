@@ -1,12 +1,18 @@
 import {profitLoss} from './finance-model.js?v=quantity-conversion-v2';
-import {expenseBreakdown} from './finance-ratios.js?v=quantity-conversion-v2';
+import {expenseBreakdown} from './finance-ratios.js?v=expense-donut-v1';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=c=>'NT$ '+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
 const percentage=value=>value===null?'—':value.toLocaleString('zh-TW',{maximumFractionDigits:2})+'%';
 function renderExpenseRatios(report){
  const data=expenseBreakdown(report),root=$('expenseRatios');
- const scale=Math.max(100,...data.rows.map(r=>r.percent??0));
- const bars=data.rows.map(row=>`<div class="expense-ratio-row"><div class="expense-ratio-label"><strong>${esc(row.name)}</strong><span>${money(row.cents)} · <b>${percentage(row.percent)}</b></span></div><div class="expense-ratio-track" aria-hidden="true"><i style="width:${row.percent===null?0:Math.min(100,row.percent/scale*100)}%"></i></div></div>`).join('');
- root.innerHTML=`<div class="expense-ratio-total"><span>營業費用合計</span><strong>${percentage(data.totalPercent)}</strong><small>${money(data.totalCents)}</small></div><p class="muted">各項費用 ÷ 淨營業額 × 100%。商品成本另列於損益表。${data.totalPercent===null?'本月淨營業額為零或負數，無法計算比率。':`圖表刻度為 0–${percentage(scale)}。`}</p>${bars||'<p class="muted">本月尚無營業費用。</p>'}`;
+ if(!data.rows.length){root.innerHTML='<p class="muted">本月尚無營業費用，無法繪製比例圖。</p>';return;}
+ const colors=['#285f9e','#d48629','#397e73','#8055a3','#ba505d','#507a9b','#846632','#556a91'];
+ let cursor=0;
+ const slices=data.rows.map((row,index)=>{const color=colors[index]||`hsl(${(index*137.508)%360} 48% 43%)`,start=cursor;cursor+=row.shareBasisPoints||0;return {...row,color,stop:`${color} ${start/100}% ${cursor/100}%`};});
+ const gradient=slices.map(s=>s.stop).join(',');
+ root.innerHTML=`<div class="expense-ratio-total"><span>營業費用合計</span><strong>${money(data.totalCents)}</strong><small>占淨營業額 ${percentage(data.totalPercent)}</small></div>
+ <div class="expense-donut-layout"><div class="expense-donut" style="background:conic-gradient(${gradient})" role="img" aria-label="營業費用組成圓環圖，各項合計 100%"><div><strong>100%</strong><span>費用合計</span></div></div>
+ <ul class="expense-legend">${slices.map(s=>`<li><i style="background:${s.color}" aria-hidden="true"></i><span>${esc(s.name)}<small>${money(s.cents)}</small></span><b>${percentage(s.shareBasisPoints/100)}</b></li>`).join('')}</ul></div>
+ <p class="muted">圓環以營業費用合計為 100%，各項百分比為費用組成。商品成本另列於損益表。</p>`;
 }
 function reportLines(r){const line=(label,value,formula='',kind='money',style='')=>({label,value,formula,kind,style}),section=label=>line(label,null,'','section');return [
  section('商品營業收入'),line('商品營業額',r.rows.goods),line('商品退貨抵扣',-r.returnDeductionCents),line('淨營業額',r.netRevenueCents,'商品營業額 − 商品退貨抵扣','money','finance-subtotal'),
