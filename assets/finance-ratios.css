@@ -1,0 +1,9 @@
+.expense-ratio-total{display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap;background:#e9f1fb;color:#173e70;border-radius:12px;padding:1rem 1.2rem}
+.expense-ratio-total strong{font-size:clamp(1.6rem,4vw,2.5rem);font-variant-numeric:tabular-nums}
+.expense-ratio-total small{font-size:1rem}
+.expense-ratio-row{margin:1rem 0}
+.expense-ratio-label{display:flex;justify-content:space-between;gap:.5rem;align-items:baseline;flex-wrap:wrap}
+.expense-ratio-label span{font-variant-numeric:tabular-nums}
+.expense-ratio-label b{color:#174c91}
+.expense-ratio-track{height:12px;margin-top:.45rem;background:#e4e9ef;border-radius:8px;overflow:hidden}
+.expense-ratio-track i{display:block;height:100%;background:#3168ac;border-radius:8px}
