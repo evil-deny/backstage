@@ -1,18 +1,19 @@
 import {profitLoss} from './finance-model.js?v=quantity-conversion-v2';
-import {expenseBreakdown} from './finance-ratios.js?v=expense-donut-v1';
+import {revenueBreakdown} from './finance-ratios.js?v=revenue-donut-v2';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=c=>'NT$ '+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
 const percentage=value=>value===null?'—':value.toLocaleString('zh-TW',{maximumFractionDigits:2})+'%';
 function renderExpenseRatios(report){
- const data=expenseBreakdown(report),root=$('expenseRatios');
- if(!data.rows.length){root.innerHTML='<p class="muted">本月尚無營業費用，無法繪製比例圖。</p>';return;}
+ const data=revenueBreakdown(report),root=$('expenseRatios');
+ if(!(data.base>0)){root.innerHTML='<p class="muted">本月淨營業額為零或負數，無法以營業額 100% 計算比例。</p>';return;}
  const colors=['#285f9e','#d48629','#397e73','#8055a3','#ba505d','#507a9b','#846632','#556a91'];
  let cursor=0;
- const slices=data.rows.map((row,index)=>{const color=colors[index]||`hsl(${(index*137.508)%360} 48% 43%)`,start=cursor;cursor+=row.shareBasisPoints||0;return {...row,color,stop:`${color} ${start/100}% ${cursor/100}%`};});
- const gradient=slices.map(s=>s.stop).join(',');
- root.innerHTML=`<div class="expense-ratio-total"><span>營業費用合計</span><strong>${money(data.totalCents)}</strong><small>占淨營業額 ${percentage(data.totalPercent)}</small></div>
- <div class="expense-donut-layout"><div class="expense-donut" style="background:conic-gradient(${gradient})" role="img" aria-label="營業費用組成圓環圖，各項合計 100%"><div><strong>100%</strong><span>費用合計</span></div></div>
- <ul class="expense-legend">${slices.map(s=>`<li><i style="background:${s.color}" aria-hidden="true"></i><span>${esc(s.name)}<small>${money(s.cents)}</small></span><b>${percentage(s.shareBasisPoints/100)}</b></li>`).join('')}</ul></div>
- <p class="muted">圓環以營業費用合計為 100%，各項百分比為費用組成。商品成本另列於損益表。</p>`;
+ const slices=data.rows.map((row,index)=>({...row,color:colors[index]||`hsl(${(index*137.508)%360} 48% 43%)`}));
+ const stops=data.slices.map((row,index)=>{const start=cursor;cursor+=row.visiblePercent;return `${slices[index].color} ${start}% ${cursor}%`;});
+ const gradient=data.canDraw?`conic-gradient(${stops.join(',')})`:'#e4e9ef';
+ root.innerHTML=`<div class="expense-ratio-total"><span>淨營業額</span><strong>${money(data.base)}</strong><small>基準 100%</small></div>
+ <div class="expense-donut-layout"><div class="expense-donut" style="background:${gradient}" role="img" aria-label="以淨營業額為百分之百的比例圖"><div><strong>100%</strong><span>淨營業額</span></div></div>
+ <ul class="expense-legend">${slices.map(s=>`<li><i style="background:${s.color}" aria-hidden="true"></i><span>${esc(s.name)}<small>${money(s.cents)}</small></span><b>${percentage(s.percent)}</b></li>`).join('')}</ul></div>
+ <p class="muted">各項金額 ÷ 淨營業額 × 100%。${!data.canDraw?'有負數項目，無法以圓圖呈現，請查看右側比例。':data.overflow>0?'成本與費用超過營業額 '+money(data.overflow)+'；圓環僅顯示 100% 以內的部分，實際比例請看明細。':'營業利益為扣除商品成本與營業費用後的餘額。'}</p>`;
 }
 function reportLines(r){const line=(label,value,formula='',kind='money',style='')=>({label,value,formula,kind,style}),section=label=>line(label,null,'','section');return [
  section('商品營業收入'),line('商品營業額',r.rows.goods),line('商品退貨抵扣',-r.returnDeductionCents),line('淨營業額',r.netRevenueCents,'商品營業額 − 商品退貨抵扣','money','finance-subtotal'),

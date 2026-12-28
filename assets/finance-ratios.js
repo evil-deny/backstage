@@ -16,3 +16,23 @@ export function expenseBreakdown(report){
  }
  return {totalCents:report.expenseCents,totalPercent:percent(report.expenseCents),rows};
 }
+
+// The report's net sales are the denominator for every displayed ratio.
+export function revenueBreakdown(report){
+ const base=report.netRevenueCents;
+ const expenses=expenseBreakdown(report).rows;
+ const items=[
+  {name:'商品成本',cents:report.costCents||0},
+  ...expenses.map(row=>({name:'費用 · '+row.name,cents:row.cents})),
+  {name:'營業利益',cents:report.operatingProfitCents||0}
+ ];
+ const rows=items.map(row=>({...row,percent:base>0?row.cents/base*100:null}));
+ const canDraw=base>0&&rows.slice(0,-1).every(row=>row.cents>=0)&&report.expenseCents>=0;
+ let remaining=Math.max(0,base);
+ const slices=canDraw?rows.map(row=>{
+  const visibleCents=Math.min(remaining,Math.max(0,row.cents));
+  remaining-=visibleCents;
+  return {...row,visiblePercent:visibleCents/base*100};
+ }):[];
+ return {base,rows,slices,canDraw,overflow:Math.max(0,(report.costCents||0)+(report.expenseCents||0)-base)};
+}
