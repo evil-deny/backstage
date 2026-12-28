@@ -5,8 +5,8 @@ const item=(extra={})=>({id:'p1',name:'白豆腐',code:'P195',category:'每日�
 const order=(id,extra={})=>({id,channel:'order',name:'測試夥伴',phone:'',createdAt:'2026-11-25T16:10:00Z',status:'new',items:[item()],returns:[],...extra});
 const options={date:'2026-11-26'};
 
-test('闆娘與娃娃不計入每日叫貨及兩天一次的數量、金額與分享來源',()=>{
- const orders=[order('owner',{name:' 闆娘 ',items:[item(),item({id:'p2',category:'兩天一次'})]}),order('doll',{name:'娃娃',items:[item({qty:10})]}),order('other',{name:'其他批發人'})];
+test('闆娘與娃不計入每日叫貨及兩天一次的數量、金額與分享來源',()=>{
+ const orders=[order('owner',{name:' 闆娘 ',items:[item(),item({id:'p2',category:'兩天一次'})]}),order('doll',{name:'娃',items:[item({qty:10})]}),order('other',{name:'其他批發人'})];
  const s=summarizeDaily(orders,[],[],options);
  assert.equal(s.orderCount,1);assert.equal(s.peopleCount,1);assert.equal(s.amountCents,42000);assert.equal(s.rows.length,1);assert.equal(s.rows[0].qty,2);assert.deepEqual(s.rows[0].contributors.map(p=>p.name),['其他批發人']);
 });

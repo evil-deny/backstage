@@ -1,7 +1,7 @@
 import {shippedQuantity,isBuji} from './fulfillment.js';
 export const taiwanDay=iso=>new Date(iso).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
 export const supplyName=category=>String(category||'').startsWith('兩天一次')?'兩天一次':category||'其他品項';
-const excludedPeople=new Set(['闆娘','娃娃']);
+const excludedPeople=new Set(['闆娘','娃']);
 export function defaultDailySupply(date){
  const value=new Date(date+'T12:00:00+08:00');
  return [0,3,5].includes(value.getUTCDay())?'all':'每日叫貨';
