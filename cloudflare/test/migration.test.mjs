@@ -559,6 +559,16 @@ test('柱錢建立後不跟隨原單軟刪除或永久刪除，專區按鈕只�
  const revision=sql.prepare("SELECT revision FROM billing_state WHERE id='main'").get().revision;assert.equal((await post('admin/billing/delete-pillar',{recordId:id,revision,requestId:crypto.randomUUID()})).status,200);assert(sql.prepare('SELECT deleted_at FROM pillar_records WHERE id=?').get(id).deleted_at);
 });
 
+test('固定資產獨立列出並驗證折舊參數',async()=>{
+ const call=async(method,body,query='assets=1',auth=token)=>{const r=await handleBackstage(new Request('https://api.example.test/api/admin/finance?'+query,{method,headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),db,config);return {status:r.status,body:await r.json()};};
+ const asset={id:crypto.randomUUID(),kind:'asset',name:'測試冷凍設備',date:'2026-12-01',amount:12000,residual:1200,lifeMonths:60};
+ assert.equal((await call('POST',asset,'assets=1',staffToken)).status,401);
+ for(const bad of [{lifeMonths:0},{lifeMonths:1.5},{residual:-1},{residual:12000}])assert.equal((await call('POST',{...asset,...bad})).status,400);
+ assert.equal((await call('POST',asset)).body.residualCents,120000);
+ assert((await call('GET')).body.some(a=>a.id===asset.id));
+ assert(!(await call('GET',null,'month=2026-12')).body.some(a=>a.id===asset.id));
+});
+
 test('財務費用限定管理員，可新增更正與刪除，拒絕無效金額日期及舊版本，備份可還原',async()=>{
  const call=async(method,body,auth=token)=>{const r=await handleBackstage(new Request('https://api.example.test/api/admin/finance?month=2026-12',{method,headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),db,config);return {status:r.status,body:await r.json()};};const body={id:crypto.randomUUID(),kind:'cost',name:'麵腸進貨成本',date:'2026-12-01',amount:1234.56};assert.equal((await call('POST',body,staffToken)).status,401);for(const bad of [{amount:0},{amount:-1},{amount:1.001},{kind:'income'},{date:'2026-02-30'}])assert.equal((await call('POST',{...body,...bad})).status,400);
  const created=await call('POST',body);assert.equal(created.status,200);assert.equal(created.body.amountCents,123456);assert.equal((await call('POST',body)).body.revision,1);assert.equal((await call('POST',{...body,revision:1,amount:2000})).body.revision,2);assert.equal((await call('POST',{...body,revision:1,amount:999})).status,409);assert((await call('GET')).body.some(e=>e.id===body.id));

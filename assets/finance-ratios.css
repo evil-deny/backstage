@@ -14,3 +14,18 @@
 .expense-legend small{display:block;color:#536477;font-size:.85rem}
 .expense-legend b{color:#233c56;font-size:1.1rem;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.expense-donut-layout{grid-template-columns:1fr}.expense-donut{max-width:220px;justify-self:center}}
+.finance-ratio-line{margin:1rem 0}
+.finance-ratio-line>div:first-child{display:flex;justify-content:space-between;gap:1rem;align-items:baseline}
+.finance-ratio-line b{font-variant-numeric:tabular-nums;font-size:1.1rem}
+.finance-ratio-track{position:relative;height:14px;background:#e8edf2;border-radius:4px;margin-top:.4rem}
+.finance-ratio-fill{position:absolute;top:0;height:100%;border-radius:3px}
+.ratio-color-0{background:#34669c}.ratio-color-1{background:#b37930}.ratio-color-2{background:#6c529c}.ratio-color-3{background:#377b72}
+.finance-ratio-reference{position:absolute;top:-3px;bottom:-3px;width:2px;background:#364655}
+.finance-review-details>summary{cursor:pointer;font-weight:700;font-size:1.2rem}
+.finance-warning{color:#935a13;font-weight:650}
+.finance-coverage-table td,.finance-coverage-table th{white-space:normal}
+.profit-loss-table{min-width:850px}
+.profit-loss-table td:nth-child(2),.profit-loss-table td:nth-child(3),.profit-loss-table td:nth-child(4),.profit-loss-table th:nth-child(2),.profit-loss-table th:nth-child(3),.profit-loss-table th:nth-child(4){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.profit-loss-table td.finance-formula{font-weight:400;text-align:left;white-space:normal}
+#assetFields:not([hidden]){display:flex;gap:12px;flex-wrap:wrap}
+#assetFields label{display:grid;gap:6px}

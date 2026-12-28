@@ -139,7 +139,7 @@ export async function handleBackstage(request:Request,db:D1Database,config:Acces
   if(path==='/api/staff/profile'&&method==='PATCH'){const email=await staffEmail(request,db),name=text(b.name,60);await db.prepare('INSERT INTO staff_profiles(email,name,updated_at) VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at').bind(email,name,new Date().toISOString()).run();return reply(200,{name});}
   if(path==='/api/staff/stock'&&method==='GET')return reply(200,await stockOverview(db,url.searchParams.get('date')||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'})));
   if((path==='/api/staff/stock/receipt'||path==='/api/staff/stock/count')&&method==='POST')return reply(200,await changeStock(db,b,path.endsWith('/receipt')?'receipt':'count',await staffEmail(request,db)));
-  if(path==='/api/admin/finance')return reply(200,await financeAction(db,method,b,url.searchParams.get('month')||'',await staffEmail(request,db)));
+  if(path==='/api/admin/finance')return reply(200,await financeAction(db,method,b,url.searchParams.get('assets')==='1'?'assets':url.searchParams.get('month')||'',await staffEmail(request,db)));
   if(path==='/api/admin/returns/form'&&method==='GET')return reply(200,await personReturnForm(db));
   if(path==='/api/admin/returns'&&method==='POST'){const result=await createPersonReturn(db,b,await staffEmail(request,db));return reply(result.replayed?200:201,result.entry);}
   if(path==='/api/admin/returns/delete'&&method==='POST')return reply(200,await editReturn(db,{...b,qty:0,delete:true},await staffEmail(request,db)));
