@@ -1,6 +1,7 @@
 import {shippedQuantity,isBuji} from './fulfillment.js';
 export const taiwanDay=iso=>new Date(iso).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
 export const supplyName=category=>String(category||'').startsWith('兩天一次')?'兩天一次':category||'其他品項';
+const excludedPeople=new Set(['闆娘','娃娃']);
 export function defaultDailySupply(date){
  const value=new Date(date+'T12:00:00+08:00');
  return [0,3,5].includes(value.getUTCDay())?'all':'每日叫貨';
@@ -11,7 +12,7 @@ export function summarizeDaily(orders,bills,products,{date,supply='all',status='
  const catalog=new Map(products.map(p=>[p.id,p])),rows=new Map(),people=new Set(),orderIds=new Set(),units=new Map(),sources=new Map();
  let amountCents=0,unpricedQty=0,pendingOrders=0;
  for(const order of orders){
-  if(order.channel!=='order'||order.deletedAt||!['new','picking','shipped','returned'].includes(order.status)||taiwanDay(order.createdAt)!==date)continue;
+  if(order.channel!=='order'||excludedPeople.has(String(order.name||'').normalize('NFKC').trim())||order.deletedAt||!['new','picking','shipped','returned'].includes(order.status)||taiwanDay(order.createdAt)!==date)continue;
   const pending=['new','picking'].includes(order.status);
   if(status==='pending'&&!pending||status==='shipped'&&pending)continue;
   let included=false;
