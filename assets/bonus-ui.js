@@ -35,7 +35,7 @@ export function initBonus({api,run,toast,csv}){
   const tiers=[...$('bonusTiers').querySelectorAll('.bonus-tier')].map(row=>({threshold:row.querySelector('[data-bonus-threshold]').value,reward:row.querySelector('[data-bonus-reward]').value})).filter(t=>t.threshold!==''||t.reward!=='').map(t=>{if(t.threshold===''||t.reward==='')throw Error('每個級距都要填寫門檻與獎金');return {threshold:Number(t.threshold),reward:Number(t.reward)};});
   const button=$('saveBonusRules');button.disabled=true;try{const result=await api('admin/bonus-settings','PATCH',{revision,settings:{period:$('bonusRulePeriod').value,mode:$('bonusMode').value,includeFees:$('bonusIncludeFees').checked,tiers}});settings=result.settings;serverRevision=result.revision;loadForm();render();toast('獎金規則已儲存');}finally{button.disabled=false;}
  });
- document.addEventListener('click',e=>{const b=e.target.closest('[data-bonus-person]');if(b){selected=b.dataset.bonusPerson;render();$('bonusDailyPanel').scrollIntoView({behavior:'smooth',block:'start'});}});
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-bonus-person]');if(b){selected=b.dataset.bonusPerson;render();$('bonusDailyDisclosure').open=true;$('bonusDailyDisclosure').scrollIntoView({behavior:'smooth',block:'start'});}});
  $('bonusAllPeople').onclick=()=>{selected='';render();};
  $('exportBonus').onclick=()=>{const dates=range();csv('獎金累計-'+(dates.from||'全部')+'-'+(dates.to||'累計')+'.csv',[
   ['起始日',dates.from||'不限'],['結束日',dates.to||'不限'],['規則',$('bonusRuleDescription').textContent],['依目前規則計算，非獎金發放紀錄'],

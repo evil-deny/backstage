@@ -1,15 +1,15 @@
 import {analyzeProducts,productAnalysisCSV} from './product-analysis.js?v=profit-margin-ranking-v1';
 import {costConversionMarkup} from './unit-cost-preview.js?v=clear-conversion-20261215';
-import {unitCostCents} from './unit-cost.js?v=staff-notes-cost-v1';
+import {unitCostCents} from './unit-cost.js?v=finance-bonus-v2';
 import {initAdminReturn} from './admin-return-ui.js?v=20261207';
 import {initReturnEditor} from './return-editor-ui.js?v=consistent-20261207';
-import {initFinance} from './finance-ui.js?v=staff-notes-cost-v1';
+import {initFinance} from './finance-ui.js?v=finance-bonus-v2';
 import {initPillar} from './pillar-ui.js?v=signed-receipts-20261207';
 import {initManualOrder} from './manual-order-ui.js?v=20261206';
 import {initElectricity} from './electricity-ui.js?v=signed-receipts-20261207';
 import {createAdminNotes} from './admin-notes.js?v=collapsed-20261206';
 import {dailyOrderGroups,aggregateOrderItems,orderDay,formatOrderDay} from './order-groups.js?v=weekday-20261206';
-import {initBonus} from './bonus-ui.js?v=finance-20261206';
+import {initBonus} from './bonus-ui.js?v=finance-bonus-v2';
 import {shippedQuantity,shortageQuantity} from './fulfillment.js?v=shipping-policy-20261206';
 import {initDailySummary} from './daily-summary-ui.js?v=foshin-share-v1';
 import {initBackups} from './backup-ui.js?v=quota-20261202';
@@ -33,7 +33,7 @@ async function api(path,method='GET',body){try{if(method==='GET'&&path==='admin/
 function toast(message){$('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.remove('show'),6000);}
 function showLogin(){$('workspace').hidden=true;$('login').hidden=false;if(!googleLoginMounted){googleLoginMounted=true;$('googleLoginError').textContent='';$('retryGoogleLogin').hidden=true;FuyuanCloud.mountGoogle($('googleSignIn'),async()=>{googleLoginMounted=false;await refresh();},googleLoginError).catch(googleLoginError);}}
 function googleLoginError(e){googleLoginMounted=false;$('googleLoginError').textContent=e.message;$('retryGoogleLogin').hidden=false;}
-async function loadAll(){const result=await Promise.all([api('admin/catalog'),api('admin/orders'),api('admin/billing'),api('admin/bonus-settings')]);const catalog=result[0];orders=result[1];analysisData=result[2];paidOrderIds=new Set(result[2].bills.filter(b=>b.paidAt).flatMap(b=>b.orders.map(o=>o.id)));products=catalog.products;deletedProducts=catalog.deletedProducts;catalogRevision=catalog.revision;for(const id of selectedProducts)if(!products.some(p=>p.id===id))selectedProducts.delete(id);products.sort(catalogOrder);$('workspace').hidden=false;$('login').hidden=true;render();billing.update(result[2]);electricity.update(orders,result[2]);pillar.update(orders,result[2]);returnEditor.update(result[2]);finance.update(result[2].bills,[...products,...deletedProducts],orders);if(view==='finance')await finance.refresh();dailySummary.update(orders,result[2].bills,[...products,...deletedProducts]);bonus.update(orders,result[2].bills,result[3],result[2].manualReturns);if(view==='backups')backups.refresh().catch(()=>{});$('updatedAt').textContent='更新於 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'});}
+async function loadAll(){const result=await Promise.all([api('admin/catalog'),api('admin/orders'),api('admin/billing'),api('admin/bonus-settings')]);const catalog=result[0];orders=result[1];analysisData=result[2];paidOrderIds=new Set(result[2].bills.filter(b=>b.paidAt).flatMap(b=>b.orders.map(o=>o.id)));products=catalog.products;deletedProducts=catalog.deletedProducts;catalogRevision=catalog.revision;for(const id of selectedProducts)if(!products.some(p=>p.id===id))selectedProducts.delete(id);products.sort(catalogOrder);$('workspace').hidden=false;$('login').hidden=true;render();billing.update(result[2]);electricity.update(orders,result[2]);pillar.update(orders,result[2]);returnEditor.update(result[2]);finance.update(result[2].bills,[...products,...deletedProducts],orders,{...result[3],returns:result[2].manualReturns});if(view==='finance')await finance.refresh();dailySummary.update(orders,result[2].bills,[...products,...deletedProducts]);bonus.update(orders,result[2].bills,result[3],result[2].manualReturns);if(view==='backups')backups.refresh().catch(()=>{});$('updatedAt').textContent='更新於 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'});}
 let lastDataVersion=null,refreshPromise=null;
 async function refresh(){
  if(refreshPromise)return refreshPromise;
