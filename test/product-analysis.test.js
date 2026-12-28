@@ -1,6 +1,11 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {analyzeProducts,productAnalysisCSV} from '../assets/product-analysis.js';import {readFileSync} from 'node:fs';import vm from 'node:vm';
 const date='2026-12-10T01:00:00Z',item=(id,qty,price,extra={})=>({id,name:id==='n'?'麵腸':'其他商品',qty,price,unit:'包',...extra}),order=(id,items,extra={})=>({id,channel:'order',createdAt:date,status:'shipped',items,returns:[],...extra});
 const products=[{id:'n',name:'麵腸',orderUnit:'包',costCents:6000},{id:'p',name:'其他商品',orderUnit:'包',costCents:10000}];
+test('麻辣臭豆腐 18 包換 1 籃，歷史與新單成本不重複放大',()=>{
+ const p={id:'p',name:'麻辣臭豆腐',orderUnit:'籃(18包)',customerUnit:'包',customerUnitsPerOrderUnit:18,costCents:117000};
+ const orders=[order('old',[item('p',18,75,{unit:'包'})]),order('new',[item('p',53,1350,{unit:'籃(18包)'})])];
+ const r=analyzeProducts(orders,[p]);assert.equal(r.rows[0].soldQty,54);assert.equal(r.revenueCents,7290000);assert.equal(r.costCents,6318000);assert.equal(r.grossProfitCents,972000);assert.equal(r.grossMarginPercent,100*972000/7290000);
+});
 test('歷史件數與名稱依目前商品管理單位及名稱顯示並合併',()=>{
  const orders=[order('old',[item('p',2,100,{unit:'件',name:'舊名稱'})]),order('new',[item('p',3,100,{unit:'包'})])];
  const a=analyzeProducts(orders,products);assert.equal(a.rows.length,1);assert.equal(a.rows[0].unit,'包');assert.equal(a.rows[0].name,'其他商品');assert.equal(a.costCents,50000);

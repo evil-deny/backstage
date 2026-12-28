@@ -4,6 +4,12 @@ import {profitLoss} from '../assets/finance-model.js';
 import {unitCostCents} from '../assets/unit-cost.js';
 import {defaultBonusSettings} from '../assets/bonus-model.js';
 
+test('財務成本將 18 包折算一籃，與新單合併計算',()=>{
+ const products=[{id:'p',orderUnit:'籃(18包)',customerUnit:'包',customerUnitsPerOrderUnit:18,costCents:117000}];
+ const bill={paidAt:'2026-12-06T00:00:00Z',lines:[{id:'p',qty:18,unit:'包',grossCents:135000},{id:'p',qty:53,unit:'籃(18包)',grossCents:7155000}]};
+ const r=profitLoss([bill],[],'2026-12',products);assert.equal(r.salesCostCents,6318000);assert.equal(r.grossProfitCents,972000);
+});
+
 test('未登記成本的商品即使沒有收款也列入待確認，零成本不列入',()=>{
  const r=profitLoss([],[],'2026-12',[{id:'a',name:'白豆腐',orderUnit:'板',costCents:null},{id:'b',name:'零成本',costCents:0},{id:'c',name:'已刪除',deletedAt:'now'}]);
  assert.deepEqual(r.costChecklist.map(p=>p.id),['a']);assert.equal(r.estimated,false);assert.equal(r.costChecklist[0].qty,null);

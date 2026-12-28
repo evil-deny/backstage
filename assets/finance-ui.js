@@ -1,5 +1,5 @@
-import {profitLoss} from './finance-model.js?v=catalog-units-v3';
-import {expenseBreakdown} from './finance-ratios.js?v=expense-ratios-v1';
+import {profitLoss} from './finance-model.js?v=quantity-conversion-v2';
+import {expenseBreakdown} from './finance-ratios.js?v=quantity-conversion-v2';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=c=>'NT$ '+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
 const percentage=value=>value===null?'—':value.toLocaleString('zh-TW',{maximumFractionDigits:2})+'%';
 function renderExpenseRatios(report){
