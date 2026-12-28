@@ -1,6 +1,10 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {analyzeProducts,productAnalysisCSV} from '../assets/product-analysis.js';import {readFileSync} from 'node:fs';import vm from 'node:vm';
 const date='2026-12-10T01:00:00Z',item=(id,qty,price,extra={})=>({id,name:id==='n'?'麵腸':'其他商品',qty,price,unit:'包',...extra}),order=(id,items,extra={})=>({id,channel:'order',createdAt:date,status:'shipped',items,returns:[],...extra});
 const products=[{id:'n',name:'麵腸',orderUnit:'包',costCents:6000},{id:'p',name:'其他商品',orderUnit:'包',costCents:10000}];
+test('歷史件數與名稱依目前商品管理單位及名稱顯示並合併',()=>{
+ const orders=[order('old',[item('p',2,100,{unit:'件',name:'舊名稱'})]),order('new',[item('p',3,100,{unit:'包'})])];
+ const a=analyzeProducts(orders,products);assert.equal(a.rows.length,1);assert.equal(a.rows[0].unit,'包');assert.equal(a.rows[0].name,'其他商品');assert.equal(a.costCents,50000);
+});
 test('商品毛利扣除最新淨成本；費用與未出貨不計，其他商品退貨不顯示數量但金額仍正確',()=>{
  const orders=[order('a',[item('n',10,100),item('p',4,150),{id:'fee-rent',name:'租金位子',price:1000,qty:1,fee:true}],{returns:[{id:'n',qty:2,returnedAt:date},{id:'p',qty:1,returnedAt:date}]}),order('pending',[item('n',100,100)],{status:'new'}),order('deleted',[item('n',100,100)],{deletedAt:'now'})];
  const a=analyzeProducts(orders,products);assert.equal(a.revenueCents,125000);assert.equal(a.costCents,78000);assert.equal(a.grossProfitCents,47000);assert.equal(a.noodleReturnedQty,2);assert.equal(a.rows.length,2);assert.equal(a.rows.find(r=>r.id==='p').noodle,false);const csv=productAnalysisCSV(a);assert.equal(csv[0].length,9);assert.equal(csv.find(r=>r[0]==='p')[3],'');assert.equal(csv.find(r=>r[0]==='n')[3],2);assert(!csv[0].includes('銷售數量'));assert(!csv[0].includes('淨數量'));
@@ -14,14 +18,14 @@ test('批發箱與顧客包使用正確成本換算，修改最新成本會重�
  let a=analyzeProducts(orders,[p]);assert.equal(a.costCents,108000);assert.equal(a.revenueCents,170000);assert.equal(a.grossProfitCents,62000);a=analyzeProducts(orders,[{...p,costCents:30000}]);assert.equal(a.costCents,54000);assert.equal(a.grossProfitCents,116000);a=analyzeProducts(orders,[{...p,customerUnitsPerOrderUnit:null}]);assert.equal(a.costCents,null);assert.equal(a.grossProfitCents,null);assert.equal(a.missingCostCount,1);assert(productAnalysisCSV(a).flat().includes('成本待補'));assert.equal(analyzeProducts(orders,[{...p,costCents:0}]).costCents,0);
 });
 test('成本保留換算精度後加總，時價採正式結帳單價，未定價毛利不假裝已知',()=>{
- const o=order('fraction',[item('p',3,100)]),p={id:'p',orderUnit:'箱',customerUnit:'包',customerUnitsPerOrderUnit:3,costCents:10001};assert.equal(analyzeProducts([o],[p]).costCents,10001);
- const market=order('market',[item('p',2,0,{market:true,settlementPriceCents:15000})]),bills=[{lines:[{orderId:'market',id:'p',unitPriceCents:20000}]}];let a=analyzeProducts([market],[{...p,costCents:15000}],{bills});assert.equal(a.revenueCents,40000);assert.equal(a.costCents,10000);assert.equal(a.grossProfitCents,30000);a=analyzeProducts([{...market,items:[item('p',2,0,{market:true})]}],[p]);assert.equal(a.unpricedQty,2);assert.equal(a.grossProfitCents,null);assert(productAnalysisCSV(a).flat().includes('時價待定'));
+ const o=order('fraction',[item('p',3,100)],{channel:'customer'}),p={id:'p',orderUnit:'箱',customerUnit:'包',customerUnitsPerOrderUnit:3,costCents:10001};assert.equal(analyzeProducts([o],[p]).costCents,10001);
+ const market=order('market',[item('p',2,0,{market:true,settlementPriceCents:15000})],{channel:'customer'}),bills=[{lines:[{orderId:'market',id:'p',unitPriceCents:20000}]}];let a=analyzeProducts([market],[{...p,costCents:15000}],{bills});assert.equal(a.revenueCents,40000);assert.equal(a.costCents,10000);assert.equal(a.grossProfitCents,30000);a=analyzeProducts([{...market,items:[item('p',2,0,{market:true})]}],[p]);assert.equal(a.unpricedQty,2);assert.equal(a.grossProfitCents,null);assert(productAnalysisCSV(a).flat().includes('時價待定'));
 });
 test('部分出貨只算確認出貨的品項，歷史訂單保留數量與金額',()=>{
  const o=order('partial',[item('n',2,100,{shippedQty:1,shipmentConfirmedAt:date}),item('p',10,150)],{status:'picking'}),before=JSON.stringify(o),a=analyzeProducts([o],products);assert.equal(a.revenueCents,10000);assert.equal(a.costCents,6000);assert.equal(a.rows.length,1);assert.equal(JSON.stringify(o),before);
 });
 test('毛利率與毛利排行依金額，並列同名次；待確認排最後且切換營收排序不改名次',()=>{
- const catalog=[['a',9000],['b',1000],['c',1000],['loss',20000],['missing',null]].map(([id,costCents])=>({id,name:id,orderUnit:'包',costCents}));
+ const catalog=[['a',9000],['b',1000],['c',1000],['loss',20000],['missing',null]].map(([id,costCents])=>({id,name:'其他商品',orderUnit:'包',costCents}));
  const orders=[order('rank',[item('a',1,200),item('b',2,100),item('c',1,190),item('loss',1,100),item('missing',1,1000)])],a=analyzeProducts(orders,catalog);
  assert.deepEqual(a.rows.map(r=>r.id),['b','c','a','loss','missing']);assert.deepEqual(a.rows.map(r=>r.profitRank),[1,1,3,4,null]);assert.equal(a.rows[0].grossMarginPercent,90);assert.equal(a.rows.find(r=>r.id==='loss').grossMarginPercent,-100);assert.equal(a.grossMarginPercent,null);
  const revenue=analyzeProducts(orders,catalog,{sort:'revenue'});assert.equal(revenue.rows[0].id,'missing');assert.equal(revenue.rows.find(r=>r.id==='b').profitRank,1);const csv=productAnalysisCSV(revenue);assert.equal(csv[1][1],'其他商品');assert.equal(csv[1][8],'待確認');assert.equal(csv.find(r=>r[0]==='b')[7],90);assert.equal(csv.find(r=>r[0]==='b')[8],1);

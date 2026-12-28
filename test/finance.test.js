@@ -4,6 +4,11 @@ import {profitLoss} from '../assets/finance-model.js';
 import {unitCostCents} from '../assets/unit-cost.js';
 import {defaultBonusSettings} from '../assets/bonus-model.js';
 
+test('未登記成本的商品即使沒有收款也列入待確認，零成本不列入',()=>{
+ const r=profitLoss([],[],'2026-12',[{id:'a',name:'白豆腐',orderUnit:'板',costCents:null},{id:'b',name:'零成本',costCents:0},{id:'c',name:'已刪除',deletedAt:'now'}]);
+ assert.deepEqual(r.costChecklist.map(p=>p.id),['a']);assert.equal(r.estimated,false);assert.equal(r.costChecklist[0].qty,null);
+});
+
 test('當月補貨及全勤獎金列入營業費用，手動同名獎金不重複',()=>{
  const orders=[{id:'o',channel:'order',name:'測試',createdAt:'2026-12-06T00:00:00Z',status:'shipped',items:[{id:'p',qty:1,price:180000}]}];
  const days=Object.fromEntries(Array.from({length:22},(_,i)=>['2026-12-'+String(i+1).padStart(2,'0'),'work']));
